@@ -750,22 +750,80 @@ figcaption { font-size: 0.74rem; color: var(--ink-3); text-align: center; }
 html.dusk.torch-on .torch { opacity: 1; }
 
 /* ---------- responsive ---------- */
+html, body { max-width: 100vw; overflow-x: clip; }
+.wrap {
+  padding-left: max(1.1rem, env(safe-area-inset-left, 0px), var(--pad));
+  padding-right: max(1.1rem, env(safe-area-inset-right, 0px), var(--pad));
+}
+
 @media (max-width: 899px) {
+  :root { --pad: 1.15rem; }
+  .top {
+    background: rgba(8, 8, 10, 0.9);
+    padding: max(0.75rem, env(safe-area-inset-top, 0px)) max(1.15rem, env(safe-area-inset-right, 0px)) 0.75rem max(1.15rem, env(safe-area-inset-left, 0px));
+  }
   .top nav a:not(:last-child) { display: none; }
-  .top { background: rgba(8, 8, 10, 0.96); padding-block: max(0.8rem, env(safe-area-inset-top, 0px)) 0.8rem; }
-  .stage { height: 42svh; margin-bottom: -42svh; z-index: 2; background: #08080a; border-bottom: 1px solid var(--line); }
-  .stage::after { opacity: 1; background: linear-gradient(transparent 70%, #08080a); }
+  .top nav a:last-child {
+    padding: 0.36rem 0.85rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #f5f5f7;
+  }
+  .stage {
+    height: 36svh;
+    margin-bottom: -36svh;
+    z-index: 2;
+    background: #08080a;
+    border-bottom: 1px solid var(--line);
+  }
+  .stage::after { opacity: 1; background: linear-gradient(transparent 62%, #08080a); }
   .stage::before { display: none; }
-  .tour > section, .tour > .chapter { min-height: 0; display: block; padding: 3.2rem 1.25rem 2.4rem; }
-  .tour > .hero { min-height: 100svh; padding-top: calc(42svh + 1.5rem); }
-  .tour > .say { padding-bottom: 5.5rem; }
-  h1 { font-size: clamp(3.4rem, 17vw, 5.5rem); margin-bottom: 1rem; }
-  .hero .fine { display: none; }
+  .tour > section, .tour > .chapter {
+    min-height: 0;
+    display: block;
+    padding: 2.8rem 1.15rem 2.2rem;
+  }
+  .tour > .hero {
+    min-height: 100svh;
+    padding-top: calc(36svh + 1.4rem);
+    padding-bottom: 3rem;
+  }
+  .tour .copy { max-width: 100%; }
+  .tour > .say { padding-bottom: 3.5rem; }
+  h1 { font-size: clamp(3rem, 15.5vw, 4.8rem); line-height: 0.94; margin-bottom: 0.9rem; }
+  h2 { font-size: clamp(1.7rem, 7vw, 2.45rem); line-height: 1.08; margin-bottom: 0.9rem; }
+  .kicker { font-size: 0.66rem; letter-spacing: 0.11em; margin-bottom: 0.85rem; }
+  .lede { font-size: 1rem; line-height: 1.5; max-width: 100%; }
+  .ctas { margin-top: 1.35rem; gap: 0.6rem; }
+  .hero .fine { margin-top: 1rem; font-size: 0.7rem; }
+  .demo { padding: 0.35rem 0.95rem 0.55rem; border-radius: 16px; }
   .demo-h span { order: 3; flex-basis: 100%; }
   .demo-h button { margin-left: auto; }
-  .home .wrap { grid-template-columns: 1fr; }
-  .agents, .home, .more, .start { padding: 4.5rem 0; }
+  .said button { font-size: 0.8rem; padding: 0.42rem 0.82rem; }
+  .lines div { padding: 0.9rem 1rem; border-radius: 16px; }
+  .home .wrap { grid-template-columns: 1fr; gap: 2rem; text-align: left; }
+  .ansh-mock { width: min(17.5rem, 78vw); border-radius: 2.2rem; }
+  .keys, .grid, .steps { grid-template-columns: 1fr; gap: 0.8rem; }
+  .keys li, .grid article, .steps li { padding: 1.15rem; border-radius: 16px; }
+  .agents, .home, .more, .start { padding: 3.4rem 0; }
+  .foot { padding: 3.4rem 0 max(6.5rem, calc(5.5rem + env(safe-area-inset-bottom, 0px))); }
+  .foot-word { font-size: clamp(2.8rem, 15vw, 6rem); margin-bottom: 1.1rem !important; }
+  .foot nav { gap: 0.6rem 1.2rem; }
 }
+
+@media (max-width: 560px) {
+  .ctas { flex-direction: column; align-items: stretch; }
+  .btn { width: 100%; justify-content: center; min-height: 48px; }
+  .mock-orb { width: 138px; height: 138px; }
+  .mock-core { width: 88px; height: 88px; }
+  .bar { width: calc(100% - 1.2rem); bottom: max(0.75rem, env(safe-area-inset-bottom, 0px)); }
+  .bar.folded:not(:focus-within):not(.open):not(.listening) {
+    right: max(0.85rem, env(safe-area-inset-right, 0px));
+    bottom: max(0.85rem, env(safe-area-inset-bottom, 0px));
+  }
+}
+
 @media (min-width: 900px) {
   .bar { left: auto; right: var(--pad); width: min(29rem, 38vw); translate: none; }
   html.flip .bar { translate: calc(-100vw + 100% + 2 * var(--pad)) 0; }

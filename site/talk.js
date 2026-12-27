@@ -51,7 +51,7 @@ const SKILLS = [
   [/\b(download|install|apk|get (it|started)|set ?up)\b/, go("#start-h", "Four steps, and the download button.")],
   [/\b(phone|apps?|android)\b/, { play: "lofi", say: "Here's what it does on your phone." }],
   [/\b(agents?|specialists?|research)\b/, go("#agents-h", "Eight specialists. Pick one in chat or type its handle.")],
-  [/\b(source|code|licen[cs]e)\b/, go(".foot", "Created and developed by Anshu Dubey — visit getyoursoft.vercel.app.")],
+  [/\b(source|code|licen[cs]e)\b/, go(".foot", "ANSH for Android — created and developed by Anshu Dubey.")],
   [/\b(help|examples?|what can (you|i)|what (should|do) i say)\b/, go("#say-h", "Try: show me the TV, play some music, or make it purple.")],
   [/\b(top|back|start over|sphere|orb)\b/, { play: "hero", say: "Back to the top." }],
   [/\b(who|what) are you\b/, { say: "I'm the ANSH website, created by Anshu Dubey. The real ANSH lives on Android and Windows." }],
