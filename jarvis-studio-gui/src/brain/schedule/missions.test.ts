@@ -171,7 +171,7 @@ describe("adding a mission", () => {
     }));
     const r = await previewMission(coaching, {}, NOW);
     expect(r).toMatchObject({ ok: false });
-    expect(r.summary).toContain("need the ANSH app on Android");
+    expect(r.summary).toContain("need the JARVIS app on Android");
   });
 
   it("is a phone feature", async () => {

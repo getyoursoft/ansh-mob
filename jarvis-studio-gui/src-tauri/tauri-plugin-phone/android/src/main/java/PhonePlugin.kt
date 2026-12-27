@@ -15,6 +15,8 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
@@ -105,6 +107,16 @@ internal class CompanionConfigArgs {
     var enabled: Boolean = true
     var shell: String = "pearl"
     var eye: String = ""
+}
+
+@InvokeArg
+internal class IslandStateArgs {
+    var visible: Boolean = false
+    var active: Boolean = false
+    var expanded: Boolean = false
+    var status: String = "idle"
+    var title: String = ""
+    var body: String = ""
 }
 
 @InvokeArg
@@ -774,6 +786,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         AppFront.listener = { inFront ->
             service()?.onFrontChanged(inFront)
             if (AppFront.shows(appOverlayWanted, inFront)) addAppStopOverlay() else removeAppStopOverlay()
+            DynamicIslandOverlay.onFrontChanged(activity.applicationContext, inFront)
         }
         createReminderChannel()
         requestNotificationPermission()
@@ -852,88 +865,191 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     // app left the foreground (Android revokes mic access from backgrounded apps
     // outright unless a foreground service with the "microphone" type is holding it).
 
-    private fun ensureTts() {
-        if (tts != null) return
-        val listener = TextToSpeech.OnInitListener { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                ttsReady = true
-                configureTtsVoice()
-                pendingSpeak?.let { speakNow(it) }
-                pendingSpeak = null
+    private var activeEngine = ""
+    private var triedTtsFallback = false
+    private var currentVoiceKey = ""
+    private var audioFocusRequest: AudioFocusRequest? = null
+
+    private fun requestSpeechFocus() {
+        val am = activity.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .setAcceptsDelayedFocusGain(false)
+                    .setOnAudioFocusChangeListener { }
+                    .build()
+                    .also { audioFocusRequest = it }
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             }
         }
-        // Prefer Google Speech Services (com.google.android.tts) for natural voice quality.
-        val hasGoogle = runCatching {
-            activity.packageManager.getPackageInfo("com.google.android.tts", 0)
-            true
-        }.getOrDefault(false)
-        tts = if (hasGoogle) {
-            runCatching { TextToSpeech(activity, listener, "com.google.android.tts") }
-                .getOrElse { TextToSpeech(activity, listener) }
-        } else {
-            TextToSpeech(activity, listener)
+    }
+
+    private fun abandonSpeechFocus() {
+        val am = activity.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(null)
+            }
         }
-        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+    }
+
+    private val hinglishHint = Regex(
+        "\\b(hai|hain|karo|karna|nahi|nahin|kya|mera|meri|mere|aap|aapka|tum|aur|bhi|yeh|ye|woh|wo|acha|achha|accha|bhai|thik|theek|hoga|hogi|ho\\s+gaya|chalo|batao|sunao|yaar|bilkul|abhi|kal|aaj|boss|arre|arey|scene|samjha|samjhi|bol|suno|dekho|kuch|bahut|zyada|thoda|kyu|kyun|kaise|kahan)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun attachTtsConfig(engine: TextToSpeech) {
+        runCatching {
+            engine.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+        }
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
                 if (utteranceId != null && utteranceId.startsWith(speechBatch)) speaking = true
             }
 
             override fun onDone(utteranceId: String?) {
-                if (utteranceId == lastUtterance) speaking = false
+                if (utteranceId == lastUtterance) {
+                    speaking = false
+                    abandonSpeechFocus()
+                }
             }
 
             // An error in an earlier piece lets the rest play on; only the last one ends it.
             @Deprecated("Deprecated in Java", ReplaceWith(""))
             override fun onError(utteranceId: String?) {
-                if (utteranceId == lastUtterance) speaking = false
+                if (utteranceId == lastUtterance) {
+                    speaking = false
+                    abandonSpeechFocus()
+                }
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
-                if (utteranceId == lastUtterance) speaking = false
+                if (utteranceId == lastUtterance) {
+                    speaking = false
+                    abandonSpeechFocus()
+                }
             }
         })
+    }
+
+    private fun ensureTts(forceDefault: Boolean = false) {
+        if (tts != null && !forceDefault) return
+        val listener = TextToSpeech.OnInitListener { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                ttsReady = true
+                if (activeEngine.isEmpty()) {
+                    activeEngine = runCatching { tts?.defaultEngine.orEmpty() }.getOrDefault("")
+                }
+                val queued = pendingSpeak
+                pendingSpeak = null
+                if (queued != null) speakNow(queued) else configureTtsVoice()
+            } else if (!forceDefault && !triedTtsFallback) {
+                triedTtsFallback = true
+                runCatching { tts?.shutdown() }
+                tts = null
+                ttsReady = false
+                activeEngine = ""
+                ensureTts(forceDefault = true)
+            }
+        }
+        // Prefer Google Speech Services (com.google.android.tts) for smooth neural voice.
+        // Requires <package android:name="com.google.android.tts" /> in AndroidManifest <queries>.
+        val hasGoogle = !forceDefault && runCatching {
+            activity.packageManager.getPackageInfo("com.google.android.tts", 0)
+            true
+        }.getOrDefault(false)
+        val created = if (hasGoogle) {
+            runCatching {
+                activeEngine = "com.google.android.tts"
+                TextToSpeech(activity, listener, "com.google.android.tts")
+            }.getOrElse {
+                activeEngine = ""
+                TextToSpeech(activity, listener)
+            }
+        } else {
+            activeEngine = ""
+            TextToSpeech(activity, listener)
+        }
+        tts = created
+        attachTtsConfig(created)
     }
 
     /** The voice chosen in Settings (an exact name from listVoices); "" = the default. */
     @Volatile
     private var chosenVoice = ""
 
-    /** JARVIS's calmer, slightly lower delivery, on the voice chosen in Settings; with
-     *  none chosen (or it was uninstalled), the best installed voice for the device's
-     *  language, British English when that language is English. Picked by Android's own
-     *  voice fields (locale, quality, offline), never by guessing at voice names. */
+    /** Configure smooth natural delivery (1.0x speed, 1.0x pitch) on the best available
+     *  Google TTS voice for the spoken language: Devanagari -> hi-IN, Roman Hinglish ->
+     *  en-IN (if available), English -> en-IN / device locale. */
     private fun configureTtsVoice(forText: String = "") {
         val engine = tts ?: return
         try {
-            // Natural rate & pitch (the old 0.92 / 0.86 made voices sound slow and robotic).
             engine.setSpeechRate(1.0f)
             engine.setPitch(1.0f)
             val voices = installedVoices(engine)
             if (chosenVoice.isNotEmpty() && !chosenVoice.startsWith("gemini:")) {
                 voices.firstOrNull { it.name == chosenVoice }?.let {
-                    engine.voice = it
+                    if (currentVoiceKey != it.name) {
+                        engine.voice = it
+                        currentVoiceKey = it.name
+                    }
                     return
                 }
             }
             val isHindi = forText.any { it in '\u0900'..'\u097F' }
+            val isHinglish = !isHindi && hinglishHint.containsMatchIn(forText)
             val device = Locale.getDefault()
+            val hasEnIn = voices.any {
+                it.locale.language == "en" && it.locale.country.equals("IN", ignoreCase = true)
+            }
             val want = when {
                 isHindi -> Locale("hi", "IN")
-                device.language == Locale.ENGLISH.language -> {
-                    if (device.country.equals("IN", ignoreCase = true)) Locale("en", "IN")
-                    else device
-                }
+                isHinglish && hasEnIn -> Locale("en", "IN")
+                isHinglish -> Locale("hi", "IN")
+                device.language == Locale.ENGLISH.language && hasEnIn -> Locale("en", "IN")
                 else -> device
             }
-            // Prefer highest-quality local/ready voice first so speech starts instantly.
+            // Prefer highest-quality local/ready Google voice first for smooth instant start.
             val best = compareByDescending<android.speech.tts.Voice> { it.quality }
                 .thenBy { it.isNetworkConnectionRequired }
-            val picked = voices.filter { it.locale.language == want.language && it.locale.country == want.country }
-                .minWithOrNull(best)
-                ?: voices.filter { it.locale.language == want.language && it.locale.country.equals("IN", ignoreCase = true) }
-                    .minWithOrNull(best)
+            val picked = voices.filter {
+                it.locale.language == want.language &&
+                    it.locale.country.equals(want.country, ignoreCase = true)
+            }.minWithOrNull(best)
+                ?: voices.filter {
+                    it.locale.language == want.language &&
+                        it.locale.country.equals("IN", ignoreCase = true)
+                }.minWithOrNull(best)
                 ?: voices.filter { it.locale.language == want.language }.minWithOrNull(best)
-            if (picked != null) engine.voice = picked else engine.language = want
+            if (picked != null) {
+                if (currentVoiceKey != picked.name) {
+                    engine.voice = picked
+                    currentVoiceKey = picked.name
+                }
+            } else {
+                val langKey = "lang:${want.toLanguageTag()}"
+                if (currentVoiceKey != langKey) {
+                    engine.language = want
+                    currentVoiceKey = langKey
+                }
+            }
         } catch (_: Exception) {
         }
     }
@@ -955,6 +1071,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         speechBatch = batch
         lastUtterance = batch + pieces.lastIndex
         var queued = -1
+        requestSpeechFocus()
         pieces.forEachIndexed { i, piece ->
             // QUEUE_FLUSH first, so a fresh reply (or a rapid double-greeting) replaces the last.
             val mode = if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
@@ -965,6 +1082,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             // play on with `speaking` stuck on. Quiet, and JS lets go (it never sees a start).
             queued < 0 -> {
                 speaking = false
+                abandonSpeechFocus()
                 try {
                     engine.stop()
                 } catch (_: Exception) {
@@ -984,11 +1102,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             return
         }
         ensureTts()
-        val voice = args.voice.orEmpty()
-        if (voice != chosenVoice) {
-            chosenVoice = voice
-            if (ttsReady) configureTtsVoice()
-        }
+        chosenVoice = args.voice.orEmpty()
         if (ttsReady) speakNow(text) else pendingSpeak = text
         invoke.resolve(result(true, "speaking"))
     }
@@ -1018,6 +1132,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         }
         invoke.resolve(JSObject().apply {
             put("ready", ttsReady)
+            put("engine", activeEngine)
             put("voices", out)
         })
     }
@@ -1026,6 +1141,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     fun stopSpeaking(invoke: Invoke) {
         pendingSpeak = null
         speaking = false
+        abandonSpeechFocus()
         try {
             tts?.stop()
         } catch (_: Exception) {
@@ -1490,7 +1606,13 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         ttsReady = false
         pendingSpeak = null
         speaking = false
+        activeEngine = ""
+        triedTtsFallback = false
+        currentVoiceKey = ""
+        abandonSpeechFocus()
+        audioFocusRequest = null
         hideAppStopOverlay()  // don't leak the app-overlay window if we drew one
+        DynamicIslandOverlay.destroy()
         autonomyScope.cancel()
         // Deliberately does NOT stop WakeWordService here — the whole point of a
         // foreground service is that "Hey Jarvis" keeps listening after the
@@ -3447,6 +3569,22 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         val args = invoke.parseArgs(CompanionConfigArgs::class.java)
         CompanionOverlay.configure(activity.applicationContext, args.enabled, args.shell, args.eye)
         invoke.resolve(result(true, if (args.enabled) "Blip on." else "Blip off."))
+    }
+
+    /** Mirror the live Dynamic Island over other apps whenever ANSH leaves the front. */
+    @Command
+    fun islandState(invoke: Invoke) {
+        val args = invoke.parseArgs(IslandStateArgs::class.java)
+        DynamicIslandOverlay.update(
+            activity.applicationContext,
+            args.visible,
+            args.active,
+            args.expanded,
+            args.status,
+            args.title,
+            args.body,
+        )
+        invoke.resolve(result(true, "island updated"))
     }
 
     /** WhatsApp on the phone (WhatsAppInbox): Settings ▸ PC & WhatsApp keeps it in step. */

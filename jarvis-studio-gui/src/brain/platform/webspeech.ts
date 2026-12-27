@@ -214,7 +214,7 @@ async function speakWithGeminiTTS(text: string, mine: number): Promise<boolean> 
 
 /** Detect script/language so Hindi & Hinglish get a matching Google/Indian voice. */
 const HINGLISH_HINT =
-  /\b(hai|hain|karo|karna|nahi|nahin|kya|mera|meri|mere|aap|aapka|tum|aur|bhi|yeh|ye|woh|wo|acha|achha|accha|bhai|thik|theek|hoga|hogi|ho\s+gaya|chalo|batao|sunao|yaar|bilkul|abhi|kal|aaj)\b/i;
+  /\b(hai|hain|karo|karna|nahi|nahin|kya|mera|meri|mere|aap|aapka|tum|aur|bhi|yeh|ye|woh|wo|acha|achha|accha|bhai|thik|theek|hoga|hogi|ho\s+gaya|chalo|batao|sunao|yaar|bilkul|abhi|kal|aaj|boss|arre|arey|scene|samjha|samjhi|bol|suno|dekho|kuch|bahut|zyada|thoda|kyu|kyun|kaise|kahan)\b/i;
 
 function detectSpeechLang(text: string): "hi-IN" | "en-IN" | "en" {
   if (/[\u0900-\u097F]/.test(text)) return "hi-IN";
@@ -234,12 +234,17 @@ export interface InstalledVoice {
 
 /** The phone's installed voices, for the Settings picker. The first call starts
  *  the engine, so an empty list with `ready: false` means "ask again shortly". */
-export async function listVoices(): Promise<{ ready: boolean; voices: InstalledVoice[] }> {
+export async function listVoices(): Promise<{
+  ready: boolean;
+  engine?: string;
+  voices: InstalledVoice[];
+}> {
   if (!inTauri()) {
     const s = synth();
     const voices = s ? s.getVoices() : [];
     return {
       ready: true,
+      engine: "browser",
       voices: voices.map((v) => ({
         name: v.name,
         language: v.lang,
@@ -251,11 +256,16 @@ export async function listVoices(): Promise<{ ready: boolean; voices: InstalledV
   try {
     const r = (await invoke("plugin:phone|list_voices")) as {
       ready?: boolean;
+      engine?: string;
       voices?: InstalledVoice[];
     };
-    return { ready: r?.ready === true, voices: Array.isArray(r?.voices) ? r.voices : [] };
+    return {
+      ready: r?.ready === true,
+      engine: typeof r?.engine === "string" ? r.engine : "",
+      voices: Array.isArray(r?.voices) ? r.voices : [],
+    };
   } catch {
-    return { ready: true, voices: [] };
+    return { ready: true, engine: "", voices: [] };
   }
 }
 

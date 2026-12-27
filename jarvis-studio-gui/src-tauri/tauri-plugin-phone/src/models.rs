@@ -740,6 +740,17 @@ pub struct CompanionConfigRequest {
     pub eye: String,
 }
 
+/// Live state mirrored to the native cross-app Dynamic Island (DynamicIslandOverlay.kt).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IslandStateRequest {
+    pub visible: bool,
+    pub active: bool,
+    pub expanded: bool,
+    pub status: String,
+    pub title: String,
+    pub body: String,
+}
+
 /// Settings ▸ "Answer with JARVIS closed" (off by default), the WhatsApp mode ("off",
 /// "pc_off", "always") and whether the PC is online, for the background turn
 /// (BackgroundTurn.kt) to decide with while the WebView is paused.

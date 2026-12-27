@@ -337,8 +337,11 @@ export const PHONE_CONTROL_TOOLS: ToolDef[] = [
   {
     name: "phone_task",
     description:
-      "Do a WHOLE task in a phone app via the silent on-phone operator (it can " +
-      "open apps, read the screen, tap, type, scroll). Give the complete goal, including " +
+      "See the phone's live screen (screenshot + UI tree) and control ANY part of it via " +
+      "the silent on-phone operator (open apps, read what's on screen, tap/touch any button " +
+      "or coordinate, double-tap, long-press, swipe, type, scroll). Always use this when the " +
+      "user says 'see my screen', 'meri screen dekho', 'what is on my screen', or asks to " +
+      "tap/touch/swipe/control anything on screen. Give the complete goal, including " +
       "every value the user wants reported. For a lookup, request the actual answer, " +
       "not just opening its settings page. A request gets ONE phone_task: put every part " +
       "of it that needs one into that goal, in the user's order ('turn on Wi-Fi, then " +

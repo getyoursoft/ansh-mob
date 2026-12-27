@@ -31,7 +31,7 @@ it("shows where replies go only while hands-free is on, and follows the route", 
     "route-chip route-chip--earbuds is-live",
   );
   expect(view.root.findByProps({ role: "status" }).props.title).toBe(
-    "Replies in Galaxy Buds2. Talk over JARVIS to cut it off.",
+    "Replies in Galaxy Buds2. Talk over ANSH to cut it off.",
   );
 
   await act(async () => setHandsFreeNow(route("builtin_speaker")));

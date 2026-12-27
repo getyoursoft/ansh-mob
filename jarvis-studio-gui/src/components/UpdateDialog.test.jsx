@@ -20,12 +20,12 @@ it("renders authored feature counts and expands all changes", async () => {
 it("offers installation only after verification and shows download progress", async () => {
   const current = updater("ready");
   await act(async () => { view = create(<UpdateDialog updater={current} />); });
-  const install = view.root.findAllByType("button").find((item) => item.children.includes("Install update"));
+  const install = view.root.findAllByType("button").find((item) => item.children.includes("Install now"));
   await act(async () => install.props.onClick());
   expect(current.act).toHaveBeenCalledWith("install");
   await act(async () => view.update(<UpdateDialog updater={{ ...current, state: { ...current.state, phase: "downloading", downloaded: 50, total: 100 } }} />));
   expect(view.root.findByProps({ role: "progressbar" }).props["aria-valuenow"]).toBe(50);
-  expect(JSON.stringify(view.toJSON())).not.toContain("Install update");
+  expect(JSON.stringify(view.toJSON())).not.toContain("Install now");
 });
 it("uses fix-only wording without inventing new features", async () => {
   const current = updater(); current.state.release = { ...release, features: [] };

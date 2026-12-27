@@ -123,6 +123,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::assist_close,
             commands::assist_screen,
             commands::companion_config,
+            commands::island_state,
             commands::whatsapp_config,
             commands::poll_whatsapp,
             commands::whatsapp_reply,

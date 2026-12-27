@@ -3,8 +3,10 @@
  * Shows ONLY when ANSH becomes active (user speaks, taps mic, or sends a request),
  * and automatically disappears 5 seconds after returning to idle. */
 import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import Icon from "../components/Icon";
 import { stripMarkdownForSpeech } from "../brain/formatting";
+import { inTauri } from "../brain/tools/httpClient";
 import "./dynamic-island.css";
 
 const AUTO_HIDE_MS = 5000;
@@ -116,6 +118,31 @@ export default function DynamicIsland({
     }
   };
 
+  const label =
+    status === "listening"
+      ? "Listening…"
+      : status === "thinking"
+        ? "Thinking…"
+        : status === "working"
+          ? "Working on it…"
+          : status === "speaking"
+            ? lastA || "Speaking…"
+            : lastA || "Done.";
+
+  // Mirror state to the native cross-app Dynamic Island overlay (shows over other apps
+  // the moment ANSH leaves the foreground, and auto-hides 5 s after idle).
+  useEffect(() => {
+    if (!inTauri()) return;
+    invoke("plugin:phone|island_state", {
+      visible: visible && !disabled,
+      active: active && !disabled,
+      expanded,
+      status,
+      title: lastQ,
+      body: label,
+    }).catch(() => {});
+  }, [visible, active, expanded, status, lastQ, label, disabled]);
+
   if (!visible || disabled) return null;
 
   const dismiss = () => {
@@ -159,17 +186,6 @@ export default function DynamicIsland({
       </div>
     );
   }
-
-  const label =
-    status === "listening"
-      ? "Listening…"
-      : status === "thinking"
-        ? "Thinking…"
-        : status === "working"
-          ? "Working on it…"
-          : status === "speaking"
-            ? lastA || "Speaking…"
-            : lastA || "Done.";
 
   return (
     <div className="di-wrap" role="dialog" aria-label="ANSH live voice response">

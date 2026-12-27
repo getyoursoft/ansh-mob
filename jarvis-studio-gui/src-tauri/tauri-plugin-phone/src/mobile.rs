@@ -121,6 +121,7 @@ impl<R: Runtime> Phone<R> {
     mobile_command!(assist_close(payload: AssistCloseRequest) -> serde_json::Value, "assistClose");
     mobile_command!(assist_screen() -> serde_json::Value, "assistScreen");
     mobile_command!(companion_config(payload: CompanionConfigRequest) -> ActionResponse, "companionConfig");
+    mobile_command!(island_state(payload: IslandStateRequest) -> ActionResponse, "islandState");
     mobile_command!(whatsapp_config(payload: WhatsAppConfigRequest) -> serde_json::Value, "whatsappConfig");
     mobile_command!(poll_whatsapp(payload: WhatsAppPollRequest) -> serde_json::Value, "pollWhatsapp");
     mobile_command!(whatsapp_reply(payload: WhatsAppReplyRequest) -> serde_json::Value, "whatsappReply");

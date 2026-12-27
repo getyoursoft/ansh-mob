@@ -130,6 +130,7 @@ class JarvisAccessibilityService : AccessibilityService() {
         DemoRecorder.cancel()
         cancelAllActions()
         hideStopOverlay()
+        DynamicIslandOverlay.onServiceStopped()
         instance = null
         return super.onUnbind(intent)
     }
@@ -137,6 +138,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         cancelAllActions()
         hideStopOverlay()
+        DynamicIslandOverlay.onServiceStopped()
         instance = null
         super.onDestroy()
     }
@@ -247,7 +249,8 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     /** JARVIS's own windows over the app (the STOP, and Blip above it), to paint out of
      *  a screenshot so the model never takes them for part of the app. */
-    private fun ownOverlayRects(): List<Rect> = listOfNotNull(stopOverlayRect(), CompanionOverlay.rect())
+    private fun ownOverlayRects(): List<Rect> =
+        listOfNotNull(stopOverlayRect(), CompanionOverlay.rect(), DynamicIslandOverlay.rect())
 
     fun hideStopOverlay() {
         stopWanted = false

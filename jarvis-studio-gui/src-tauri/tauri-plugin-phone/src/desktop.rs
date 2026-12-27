@@ -352,6 +352,7 @@ impl<R: Runtime> Phone<R> {
         Ok(serde_json::json!({ "ok": false, "summary": "Missions only run on Android." }))
     }
     unavailable_command!(companion_config(CompanionConfigRequest));
+    unavailable_command!(island_state(IslandStateRequest));
     pub fn whatsapp_config(&self, _p: WhatsAppConfigRequest) -> crate::Result<serde_json::Value> {
         Ok(serde_json::json!({ "ok": false, "summary": "WhatsApp on the phone is only available on Android.", "access": false }))
     }

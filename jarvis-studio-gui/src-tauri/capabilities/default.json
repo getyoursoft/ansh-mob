@@ -33,7 +33,7 @@
         { "url": "https://integrate.api.nvidia.com/*" },
         { "url": "https://api.tavily.com/*" },
         { "url": "https://api.keenable.ai/*" },
-        { "url": "https://api.github.com/repos/AnaaySampat/jarvis/releases/latest" },
+        { "url": "https://api.github.com/repos/mastgamerz37-ux/ansh-mob/*" },
         { "url": "https://oauth2.googleapis.com/*" },
         { "url": "https://aiplatform.googleapis.com/*" },
         { "url": "https://*.aiplatform.googleapis.com/*" },

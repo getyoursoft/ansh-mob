@@ -73,6 +73,13 @@
             <action android:name="android.intent.action.DIAL" />
             <data android:scheme="tel" />
         </intent>
+        <!-- Google Speech Services (com.google.android.tts) package visibility on API 30+:
+             without this, PhonePlugin.ensureTts() can't see Google TTS and falls back to
+             whatever older OEM engine the phone happens to have. -->
+        <package android:name="com.google.android.tts" />
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <application

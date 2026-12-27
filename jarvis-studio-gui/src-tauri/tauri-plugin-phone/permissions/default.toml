@@ -125,4 +125,5 @@ permissions = [
     "allow-companion-config",
     "allow-device-handoff",
     "allow-device-file",
+    "allow-island-state",
 ]

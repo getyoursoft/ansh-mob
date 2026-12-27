@@ -2143,7 +2143,19 @@ export default function Settings({
                   </div>
                 );
               })}
-              {IS_MOBILE && <span className="sp-os-ver">ANSH OS · v3.2.0</span>}
+              {IS_MOBILE && (
+                <span className="sp-os-ver">
+                  ANSH OS · {updater?.state?.currentVersion ? `v${updater.state.currentVersion}` : "v3.2"} · by Anshu Dubey ·{" "}
+                  <a
+                    href="https://getyoursoft.vercel.app"
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ color: "inherit", textDecoration: "underline", opacity: 0.85 }}
+                  >
+                    getyoursoft.vercel.app
+                  </a>
+                </span>
+              )}
             </nav>
           )}
           {current && (

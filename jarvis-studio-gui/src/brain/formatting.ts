@@ -495,6 +495,9 @@ export function stripMarkdownForSpeech(text: string): string {
   }
 
   return spoken
+    // Strip emojis / pictographs so TTS never reads "fire emoji" or "smiling face" aloud.
+    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "")
+    .replace(/\s*[—–]\s*/g, ", ")
     .replace(/(\S) {2,}/g, "$1 ")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")

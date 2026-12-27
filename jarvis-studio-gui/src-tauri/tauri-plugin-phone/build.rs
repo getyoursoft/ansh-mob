@@ -125,6 +125,7 @@ const COMMANDS: &[&str] = &[
     "workflow_run",
     "device_handoff",
     "device_file",
+    "island_state",
 ];
 
 fn main() {

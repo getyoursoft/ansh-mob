@@ -27,9 +27,15 @@ describe("reply formatting", () => {
 
   it("drops star bullets but keeps star emphasis paired", () => {
     expect(stripMarkdownForSpeech("Picks:\n* **Clarkson's Farm** – funny\n  * *Heartland*")).toBe(
-      "Picks:\nClarkson's Farm – funny\n  Heartland",
+      "Picks:\nClarkson's Farm, funny\n  Heartland",
     );
     expect(stripMarkdownForSpeech("3 * 4 is 12")).toBe("3 * 4 is 12");
+  });
+
+  it("strips emojis so Google TTS reads words smoothly", () => {
+    expect(stripMarkdownForSpeech("Ho gaya boss! 🔥😎 Ab khush?")).toBe(
+      "Ho gaya boss! Ab khush?",
+    );
   });
 
   it("splits Markdown pipe tables out of a reply", () => {
