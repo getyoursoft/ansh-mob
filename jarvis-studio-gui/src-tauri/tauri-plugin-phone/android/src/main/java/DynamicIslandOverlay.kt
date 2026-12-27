@@ -71,13 +71,27 @@ internal object DynamicIslandOverlay {
         body: String,
     ) {
         val ctx = context.applicationContext
+        val nextWanted = visible || active
+        val nextTitle = title.trim().take(200)
+        val nextBody = body.trim().take(400)
+        val unchanged = this.wanted == nextWanted &&
+            this.isActive == active &&
+            this.isExpanded == expanded &&
+            this.status == status &&
+            this.title == nextTitle &&
+            this.body == nextBody
+
         appCtx = ctx
-        this.wanted = visible || active
+        this.wanted = nextWanted
         this.isActive = active
         this.isExpanded = expanded
         this.status = status
-        this.title = title.trim().take(200)
-        this.body = body.trim().take(400)
+        this.title = nextTitle
+        this.body = nextBody
+
+        if (unchanged && (!nextWanted || AppFront.inFront || rootView != null)) {
+            return
+        }
 
         main.post {
             main.removeCallbacks(autoHideRunnable)
@@ -435,8 +449,13 @@ internal object DynamicIslandOverlay {
     }
 
     private fun shortStatus(): String = when (status) {
+        "connecting" -> "Connecting…"
+        "reconnecting" -> "Reconnecting…"
+        "interrupted" -> "Listening…"
+        "fallback" -> "Fallback voice"
+        "error" -> "Voice error"
         "listening" -> "Listening…"
-        "thinking" -> "Thinking…"
+        "thinking", "processing" -> "Thinking…"
         "working" -> "Working…"
         "speaking" -> "Speaking…"
         else -> "Done."

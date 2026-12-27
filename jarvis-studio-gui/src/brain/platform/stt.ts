@@ -30,6 +30,8 @@ const HINGLISH_PROMPT = "Hey ANSH, yeh phone assistant ke liye ek voice command 
  */
 export type SpeechLanguages = "en" | "en-hi" | "auto";
 export const SPEECH_LANGUAGES: SpeechLanguages[] = ["en", "en-hi", "auto"];
+/** Default for fresh installs: auto-detect Hindi/Hinglish/English in Roman script. */
+export const DEFAULT_SPEECH_LANGUAGES: SpeechLanguages = "en-hi";
 
 /** What each recogniser is told for a setting: Whisper's `language` (none: it detects),
  *  its prompt for a command and for a "Hey Ansh" clip, and Chirp's language codes. The
@@ -134,6 +136,8 @@ export class MicRecorder {
   private chunks: Blob[] = [];
   /** The segment before the current one (`rotate`), still recording into its own chunks. */
   private older: { recorder: MediaRecorder; chunks: Blob[] } | null = null;
+  /** Active level monitor teardown — guarantees AudioContext closes on cancel()/stop(). */
+  private stopLevels: (() => void) | null = null;
 
   get recording(): boolean {
     return this.recorder?.state === "recording";
@@ -205,6 +209,7 @@ export class MicRecorder {
   onLevels(fn: (levels: number[]) => boolean | void, history: number[] = []): void {
     const stream = this.stream;
     if (!this.recorder || !stream || typeof AudioContext === "undefined") return;
+    this.stopLevels?.();
     const ctx = new AudioContext();
     void ctx.resume().catch(() => {});
     const analyser = ctx.createAnalyser();
@@ -215,6 +220,14 @@ export class MicRecorder {
     ctx.createMediaStreamSource(stream).connect(analyser);
     const samples = new Float32Array(analyser.fftSize);
     const levels = [...history];
+    let closed = false;
+    const teardown = () => {
+      if (closed) return;
+      closed = true;
+      clearInterval(timer);
+      if (this.stopLevels === teardown) this.stopLevels = null;
+      void ctx.close().catch(() => {});
+    };
     const timer = setInterval(() => {
       // The same mic, still recording (a rotated segment is the same mic).
       const over = this.stream !== stream || !this.recording;
@@ -223,9 +236,9 @@ export class MicRecorder {
         levels.push(Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length));
         if (fn(levels) !== true) return;
       }
-      clearInterval(timer);
-      void ctx.close().catch(() => {});
+      teardown();
     }, TICK_MS);
+    this.stopLevels = teardown;
   }
 
   /** Calls `done` once, when the speaker has finished (or `noSpeechMs` passed with nothing
@@ -279,6 +292,7 @@ export class MicRecorder {
   }
 
   private cleanup(): void {
+    this.stopLevels?.();
     this.dropOlder();
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;

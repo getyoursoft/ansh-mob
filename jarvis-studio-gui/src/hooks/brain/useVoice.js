@@ -12,6 +12,7 @@ import { androidPlatform, assistScreen, closeAssist, pollAssist } from "../../br
 import { clearScreen, setScreen } from "../../brain/assistScreen";
 import { onSpeechTrouble, webSpeechTTS } from "../../brain/platform/webspeech";
 import {
+  DEFAULT_SPEECH_LANGUAGES,
   MicRecorder,
   endsOnJoiner,
   isNoiseTranscript,
@@ -21,6 +22,10 @@ import {
 } from "../../brain/platform/stt";
 import { syncWakeWord } from "../../brain/platform/wakeword";
 import { BargeInWatch } from "../../brain/platform/bargeIn";
+import { splitKeys } from "../../brain/resolveConfig";
+import { realtimeVoice } from "../../brain/realtime/RealtimeManager";
+import { uiStatusOf } from "../../brain/voice/VoiceSessionMachine";
+import { diagnostics } from "../../brain/diagnostics/DiagnosticsManager";
 import { saveStored } from "./storage";
 import { BUSY_WARNING, SPEECH_STOP_WAIT_MS } from "./shared";
 
@@ -82,6 +87,7 @@ export function useSpeech({
     return () => onSpeechTrouble(null);
   }, [pushWarning]);
   const stopSpeech = useCallback(() => {
+    if (realtimeVoice.active) realtimeVoice.interrupt();
     webSpeechTTS.stop();
     setStatus("idle");
   }, [setStatus]);
@@ -146,7 +152,31 @@ export function useVoice({
     handsFreeRef.current = handsFree;
   }, [handsFree]);
 
-  // ── Voice input (push-to-talk → mic → Groq Whisper → brain) ────────────────
+  // Keep realtime Gemini Live lifecycle synchronized cleanly with the HUD status.
+  useEffect(() => {
+    realtimeVoice.setCallbacks({
+      onFallback: (err) => {
+        pushWarning?.(err.userMessage);
+        setStatus("idle");
+      },
+      onError: (err) => {
+        pushWarning?.(err.userMessage);
+      },
+    });
+    const unsub = realtimeVoice.subscribe((snap) => {
+      if (snap.mode === "realtime" && snap.state !== "idle") {
+        setStatus(uiStatusOf(snap.state));
+      } else if (snap.state === "idle" && !busyRef.current && !listeningRef.current) {
+        setStatus("idle");
+      }
+    });
+    return () => {
+      unsub();
+      realtimeVoice.stop("unmount");
+    };
+  }, [pushWarning, setStatus, busyRef, listeningRef]);
+
+  // ── Voice input (Realtime Gemini Live first when enabled; Groq Whisper/Chirp fallback) ──
   // `autoSend`: send when the speaker stops (tap-to-talk, assistant button). Hold-to-talk
   // callers leave it off and call finishListen on release. `chain`: the first part of a
   // chain cut by a pause; finishListen sends it with what this recording hears.
@@ -154,12 +184,31 @@ export function useVoice({
   const startListen = useCallback(
     async ({ autoSend, chain, followUp } = {}) => {
       if (busyRef.current || listeningRef.current || listenStartingRef.current) return false;
+      const geminiList = splitKeys(stored.geminiKey);
+      const wantRealtime =
+        Boolean(stored.realtimeVoice) && geminiList.length > 0 && !chain && !followUp;
+      if (wantRealtime && !realtimeVoice.fallback.isInCooldown()) {
+        webSpeechTTS.stop();
+        const chosenVoice = (stored.ttsVoice || "").startsWith("gemini:")
+          ? (stored.ttsVoice || "").slice("gemini:".length).trim()
+          : undefined;
+        const ok = await realtimeVoice.start({
+          apiKey: geminiList[0],
+          voiceName: chosenVoice || undefined,
+          systemInstruction:
+            "You are ANSH, a sharp, confident, playfully savage personal AI assistant built for Ansh by Anshu Dubey. Speak naturally in Hinglish, Hindi, or English matching the user seamlessly. Keep replies fast, punchy, and helpful.",
+        });
+        if (ok) return true;
+        // Fall through cleanly to legacy STT + LLM + Google TTS when available.
+      }
       if (!stored.groqKey && !stored.vertexSaJson) {
         pushWarning(
-          "Voice input needs either a Vertex AI Service Account or Groq API key. Add one in Settings.",
+          "Voice input needs either a Vertex AI Service Account or Groq API key (or enable Realtime Gemini Live with a Gemini key). Add one in Settings.",
         );
         return false;
       }
+      // Guarantee zero duplicate active mic sessions before opening MicRecorder.
+      if (realtimeVoice.active) realtimeVoice.stop("legacy_takeover");
       const generation = ++listenGenerationRef.current;
       listenStartingRef.current = true;
       try {
@@ -173,6 +222,7 @@ export function useVoice({
         listeningRef.current = true;
         chainRef.current = chain || null;
         followUpRef.current = Boolean(followUp);
+        diagnostics.setVoiceState("legacy", "listening");
         setStatus("listening");
         // The user talks for a few seconds: time enough to open the model's connection.
         warmUp?.();
@@ -208,6 +258,9 @@ export function useVoice({
     [
       stored.groqKey,
       stored.vertexSaJson,
+      stored.geminiKey,
+      stored.realtimeVoice,
+      stored.ttsVoice,
       pushWarning,
       busyRef,
       listeningRef,
@@ -220,6 +273,7 @@ export function useVoice({
   const cancelListen = useCallback(async () => {
     listenGenerationRef.current++;
     clearTimeout(listenTimerRef.current);
+    if (realtimeVoice.active) realtimeVoice.stop("cancel");
     const wasListening = listeningRef.current;
     listeningRef.current = false;
     chainRef.current = null; // cancelled: the first part goes too
@@ -300,7 +354,7 @@ export function useVoice({
           text = await transcribe(blob, {
             groqKey: stored.groqKey,
             vertexSaJson: stored.vertexSaJson,
-            languages: stored.speechLanguages,
+            languages: stored.speechLanguages || DEFAULT_SPEECH_LANGUAGES,
           });
         } catch (e) {
           failed = true;
@@ -349,7 +403,13 @@ export function useVoice({
   }, [finishListen]);
 
   // Tap-to-talk: tap to start; it sends when you stop talking, or on a second tap.
+  // In Realtime Gemini Live mode, tapping while speaking interrupts; otherwise stops cleanly.
   const triggerListen = useCallback(() => {
+    if (realtimeVoice.active) {
+      if (realtimeVoice.snapshot().state === "speaking") realtimeVoice.interrupt();
+      else realtimeVoice.stop("user_tap");
+      return;
+    }
     if (listeningRef.current) finishListen();
     else startListen({ autoSend: true });
   }, [startListen, finishListen, listeningRef]);
@@ -505,9 +565,9 @@ export function useVoice({
     wakeHandlersRef.current = { sendHeard, freeToListen, startListen };
   }, [sendHeard, freeToListen, startListen]);
   // Read at each wake, so changing Languages I speak doesn't restart the engine.
-  const speechLanguagesRef = useRef(stored.speechLanguages);
+  const speechLanguagesRef = useRef(stored.speechLanguages || DEFAULT_SPEECH_LANGUAGES);
   useEffect(() => {
-    speechLanguagesRef.current = stored.speechLanguages;
+    speechLanguagesRef.current = stored.speechLanguages || DEFAULT_SPEECH_LANGUAGES;
   }, [stored.speechLanguages]);
   const setAlwaysOnMode = useCallback(
     (on) => {

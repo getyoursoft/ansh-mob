@@ -80,9 +80,9 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ],
-    "shortDescription": "JARVIS voice assistant for Windows",
-    "longDescription": "A JARVIS-style AI voice assistant with an Iron-Man HUD interface. Wake word, local transcription, cloud LLM, and PC automation.",
-    "copyright": "Copyright © 2026 JARVIS contributors",
+    "shortDescription": "ANSH voice assistant",
+    "longDescription": "ANSH personal AI voice assistant by Anshu Dubey. Wake word, realtime voice, Hinglish/Hindi/English, device automation, and multi-model AI.",
+    "copyright": "Copyright © 2026 Anshu Dubey",
     "category": "Productivity",
     "windows": {
       "nsis": {
@@ -90,7 +90,7 @@
         "languages": [
           "English"
         ],
-        "startMenuFolder": "JARVIS"
+        "startMenuFolder": "ANSH"
       }
     },
     "android": {

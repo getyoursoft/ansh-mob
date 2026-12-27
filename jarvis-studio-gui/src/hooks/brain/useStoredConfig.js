@@ -160,6 +160,7 @@ export function useStoredConfig(pushWarning) {
         if (SPEECH_LANGUAGES.includes(cfg.speech_languages))
           next.speechLanguages = cfg.speech_languages;
         if (typeof cfg.hands_free === "boolean") next.handsFree = cfg.hands_free;
+        if (typeof cfg.realtime_voice === "boolean") next.realtimeVoice = cfg.realtime_voice;
         if (typeof cfg.auto_switch_models === "boolean")
           next.autoSwitchModels = cfg.auto_switch_models;
         saveStored(next);

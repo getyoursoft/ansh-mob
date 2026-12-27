@@ -31,6 +31,7 @@ import McpSettings from "./McpSettings";
 import AlarmClashSetting from "./AlarmClashSetting";
 import GestureControls from "./GestureControls";
 import VoicePicker from "./VoicePicker";
+import VoiceDiagnosticsCard from "./VoiceDiagnosticsCard";
 import { ActionRow, Field, Group, More, Toggle, WIDE_QUERY, Warn } from "./Sheet";
 import { useAndroidBack } from "../hooks/useAndroidBack";
 import "./settings-ansh.css";
@@ -403,8 +404,9 @@ export default function Settings({
   );
   const [wakeWordOn, setWakeWordOn] = useState(sysInfo.wake_word !== false);
   const [ttsVoice, setTtsVoice] = useState(sysInfo.tts_voice ?? "");
-  const [speechLanguages, setSpeechLanguages] = useState(sysInfo.speech_languages || "en");
+  const [speechLanguages, setSpeechLanguages] = useState(sysInfo.speech_languages || "en-hi");
   const [handsFreeOn, setHandsFreeOn] = useState(sysInfo.hands_free === true);
+  const [realtimeVoiceOn, setRealtimeVoiceOn] = useState(sysInfo.realtime_voice === true);
   const [wakeSensitivity, setWakeSensitivity] = useState(
     normalizeWakeSensitivity(sysInfo.wake_sensitivity),
   );
@@ -537,6 +539,7 @@ export default function Settings({
     if (IS_MOBILE) cfg.tts_voice = ttsVoice;
     if (IS_MOBILE) cfg.speech_languages = speechLanguages;
     if (IS_MOBILE) cfg.hands_free = handsFreeOn;
+    if (IS_MOBILE) cfg.realtime_voice = realtimeVoiceOn;
     if (IS_MOBILE) {
       cfg.pc_commands = pcCommands;
       cfg.wa_mode = waMode;
@@ -1112,7 +1115,14 @@ export default function Settings({
               onChange={setHandsFreeOn}
               hint="With earbuds or a headset in, talk over ANSH to cut it off, and it listens longer after each reply. In the car, replies stay short."
             />
+            <Toggle
+              label="Realtime full-duplex voice (Gemini Live)"
+              checked={realtimeVoiceOn}
+              onChange={setRealtimeVoiceOn}
+              hint="Streams live 16 kHz / 24 kHz audio over WebSocket with instant barge-in interruption (requires a Gemini API key). Automatically falls back to Groq Whisper + Google TTS if unavailable or quota is reached."
+            />
             <VoicePicker value={ttsVoice} onChange={setTtsVoice} />
+            <VoiceDiagnosticsCard />
             <div className="sp-field">
               <More label="Talk from any screen">
                 Swipe down twice from the top of the screen, tap the pencil (Edit) and drag the

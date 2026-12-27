@@ -130,17 +130,23 @@ export default function DynamicIsland({
             : lastA || "Done.";
 
   // Mirror state to the native cross-app Dynamic Island overlay (shows over other apps
-  // the moment ANSH leaves the foreground, and auto-hides 5 s after idle).
+  // the moment ANSH leaves the foreground, and auto-hides 5 s after idle). Deduplicated
+  // so identical states never spam IPC or rebuild the native overlay view.
+  const lastSentRef = useRef("");
   useEffect(() => {
     if (!inTauri()) return;
-    invoke("plugin:phone|island_state", {
+    const payload = {
       visible: visible && !disabled,
       active: active && !disabled,
       expanded,
       status,
       title: lastQ,
       body: label,
-    }).catch(() => {});
+    };
+    const key = JSON.stringify(payload);
+    if (lastSentRef.current === key) return;
+    lastSentRef.current = key;
+    invoke("plugin:phone|island_state", payload).catch(() => {});
   }, [visible, active, expanded, status, lastQ, label, disabled]);
 
   if (!visible || disabled) return null;
