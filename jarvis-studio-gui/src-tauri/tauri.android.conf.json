@@ -1,0 +1,11 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "ANSH",
+        "backgroundColor": "#08080a"
+      }
+    ]
+  }
+}

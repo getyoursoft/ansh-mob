@@ -1,0 +1,231 @@
+/* ansh-theme.css — unified matte-black monochrome + amber voice theme across
+ * every secondary page, overlay, sheet, dialog, chat view, docs, tasks, and onboarding.
+ * Loaded LAST in main.jsx so zero old cyan/navy styling leaks through anywhere. */
+
+:root {
+  --ac: #f5f5f7;
+  --ac2: #d4d6dc;
+  --accent: #f5f5f7;
+  --accent-soft: #d4d6dc;
+  --accent-amber: #f5a623;
+  --bg-0: #08080a;
+  --bg-base: #08080a;
+  --bg-surface: #0f1012;
+  --bg-elevated: #15161a;
+  --surface-1: #0f1012;
+  --surface-2: #131417;
+  --surface-3: #1a1b20;
+  --txt: #f5f5f7;
+  --txt-2: rgba(255, 255, 255, 0.58);
+  --txt-3: rgba(255, 255, 255, 0.38);
+  --text-pri: #f5f5f7;
+  --text-sec: rgba(255, 255, 255, 0.58);
+  --text-muted: rgba(255, 255, 255, 0.38);
+  --line: rgba(255, 255, 255, 0.08);
+  --line-1: rgba(255, 255, 255, 0.075);
+  --line-2: rgba(255, 255, 255, 0.12);
+  --border: rgba(255, 255, 255, 0.1);
+  --border-soft: rgba(255, 255, 255, 0.065);
+  --on-accent: #08080a;
+}
+
+/* Global canvas */
+html,
+body,
+#root,
+.app-shell {
+  background: #08080a;
+  color: #f5f5f7;
+}
+
+/* All modals, overlays, and full-screen sheets (Memory, Skills, Ideas, Power,
+ * Chat, Artifacts, Docs, Tasks, Gestures, Remote PC/TV, Appearance, Menu) */
+.ov,
+.chat-overlay,
+.hud-modal,
+.sheet-panel,
+.docs-root,
+.docs-shell,
+.artifacts-page,
+.tasks-panel,
+.gesture-workspace,
+.ob-root,
+.mob-ob,
+.as-root {
+  background-color: #08080a;
+  color: #f5f5f7;
+}
+
+.mobile-tools-sheet,
+.sp.mobile-tools-sheet {
+  background: #0f1012;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 26px;
+}
+.mobile-tools-item {
+  border-radius: 14px;
+  color: #f5f5f7;
+}
+.mobile-tools-item:hover,
+.mobile-tools-item:active {
+  background: rgba(255, 255, 255, 0.06);
+}
+.mobile-tools-item__state {
+  color: #f5a623;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+[role="switch"][aria-checked="true"] .mobile-tools-switch {
+  background: #f5f5f7;
+}
+[role="switch"][aria-checked="true"] .mobile-tools-switch::before {
+  background: #08080a;
+}
+
+/* Universal rounded dark cards inside sheets & overlays */
+.ov-card,
+.mem-item,
+.skill-card,
+.cap-card,
+.cap-item,
+.pwr-card,
+.task-card,
+.artifact-card,
+.docs-card,
+.update-dialog,
+.qs-card,
+.as-card,
+.rc-card,
+.remote-card,
+.setup-card {
+  background: #111214;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 18px;
+  color: #f5f5f7;
+}
+
+/* Chat view — clean obsidian bubbles & crisp white send pill */
+.chat-hdr,
+.ov-hdr,
+.docs-hdr,
+.art-hdr {
+  background: rgba(8, 8, 10, 0.92);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.075);
+  backdrop-filter: blur(14px);
+}
+.msg--user .msg-bubble,
+.chat-msg--user .chat-bubble {
+  background: #15161a;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 20px 20px 6px 20px;
+  color: #f5f5f7;
+}
+.msg--jarvis .msg-bubble,
+.chat-msg--jarvis .chat-bubble {
+  background: #0e0f12;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 18px;
+  color: #f5f5f7;
+}
+.chat-composer,
+.chat-bar,
+.chat-input-wrap {
+  background: #0d0e10;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+}
+.chat-send,
+.chat-submit {
+  background: #f5f5f7;
+  color: #08080a;
+  border-radius: 50%;
+}
+
+/* Shared toggle switches everywhere in the app */
+input.sw:checked {
+  background: #f5f5f7;
+  border-color: #f5f5f7;
+}
+input.sw:checked::after {
+  background: #08080a;
+  box-shadow: none;
+}
+
+/* Primary & pill buttons globally */
+.btn--primary,
+.ob-btn--primary,
+.ud-btn--primary,
+.as-btn--primary {
+  background: #f5f5f7;
+  color: #08080a;
+  border-color: #f5f5f7;
+  border-radius: 999px;
+  font-weight: 600;
+}
+.btn--primary:hover:not(:disabled),
+.ob-btn--primary:hover:not(:disabled) {
+  background: #e2e4e9;
+  border-color: #e2e4e9;
+  color: #08080a;
+  box-shadow: 0 4px 16px rgba(255, 255, 255, 0.14);
+}
+
+/* Onboarding backdrop */
+.mob-ob,
+.ob-overlay {
+  background: #08080a;
+}
+
+/* Assist sheet (card over other apps) */
+.as-sheet {
+  background: rgba(18, 19, 22, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 26px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);
+}
+
+/* Subtle dark scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Clean amber accent for active audio / voice states */
+.route-chip,
+.hands-free-chip {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.82);
+}
+
+/* Close & circular icon buttons inside sheets */
+.close-btn,
+.ov-close,
+.sp-close {
+  border-radius: 50%;
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: #f5f5f7;
+}
+.close-btn:hover,
+.ov-close:hover,
+.sp-close:hover {
+  background: #1e2026;
+  color: #fff;
+}
+
+/* Keep focus outlines clean and neutral */
+:focus-visible {
+  outline-color: rgba(255, 255, 255, 0.45);
+}

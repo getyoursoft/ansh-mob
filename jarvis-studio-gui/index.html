@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#08080a" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/favicon.svg" />
+    <title>ANSH</title>
+    <!-- The first frame, before the bundle and the Rust core have loaded: the boot
+         screen's ring, drawn with CSS alone (the CSP allows inline styles, not inline
+         scripts). React replaces it with BootOverlay, which draws the same ring in the
+         same place, so the hand-over doesn't jump; these rules repeat boot.css's (change
+         one, change the other). Nothing here styles html or body: the desktop's floating
+         pill loads this page into a transparent window. -->
+    <style>
+      .boot {
+        position: fixed;
+        inset: 0;
+        z-index: 1400;
+        overflow: hidden;
+        background: #08080a;
+        color: #f5f5f7;
+      }
+      .boot-ring {
+        position: absolute;
+        left: 50%;
+        top: 38%;
+        width: 148px;
+        height: 148px;
+        margin: -74px 0 0 -74px;
+      }
+      .boot-ring svg {
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+      }
+      .boot-ring .r-base {
+        fill: none;
+        stroke: rgba(255, 255, 255, 0.08);
+        stroke-width: 1;
+      }
+      .boot-ring .r-ticks {
+        fill: none;
+        stroke: rgba(255, 255, 255, 0.14);
+        stroke-width: 2;
+        stroke-dasharray: 1 9;
+      }
+      .boot-ring .r-arc {
+        fill: none;
+        stroke: #f5f5f7;
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-dasharray: 64 380;
+        transform-origin: 50% 50%;
+        animation: boot-spin 2.2s linear infinite;
+      }
+      .boot-ring .r-arc2 {
+        fill: none;
+        stroke: rgba(245, 166, 35, 0.72);
+        stroke-width: 1.5;
+        stroke-linecap: round;
+        stroke-dasharray: 24 280;
+        transform-origin: 50% 50%;
+        animation: boot-spin 3.4s linear infinite reverse;
+      }
+      .boot-ring .r-core {
+        fill: #f5a623;
+        opacity: 0.92;
+        transform-origin: 50% 50%;
+        animation: boot-breathe 1.6s ease-in-out infinite;
+      }
+      @keyframes boot-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @keyframes boot-breathe {
+        50% {
+          opacity: 0.35;
+          transform: scale(0.8);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .boot-ring * {
+          animation: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div class="boot" aria-hidden="true">
+        <div class="boot-ring">
+          <svg viewBox="0 0 168 168">
+            <circle class="r-base" cx="84" cy="84" r="70" />
+            <circle class="r-ticks" cx="84" cy="84" r="62" />
+            <circle class="r-arc" cx="84" cy="84" r="70" />
+            <circle class="r-arc2" cx="84" cy="84" r="48" />
+            <circle class="r-core" cx="84" cy="84" r="5" />
+          </svg>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
