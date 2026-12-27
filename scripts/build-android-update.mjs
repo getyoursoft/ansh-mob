@@ -7,12 +7,12 @@ import { dirname, resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const repo = "https://github.com/AnaaySampat/jarvis";
+const repo = "https://github.com/mastgamerz37-ux/ansh-mob";
 
 export async function verifyPublishedOrder(manifest, getJson) {
   let signingAnchor = null;
   for (let page = 1; ; page++) {
-    const releases = await getJson(`https://api.github.com/repos/AnaaySampat/jarvis/releases?per_page=100&page=${page}`);
+    const releases = await getJson(`https://api.github.com/repos/mastgamerz37-ux/ansh-mob/releases?per_page=100&page=${page}`);
     for (const release of releases.filter((item) => !item.draft)) {
       const match = /^v(\d+)\.(\d+)\.(\d+)(?:-[\w.-]+)?$/.exec(release.tag_name || "");
       if (!match) continue;
@@ -57,7 +57,7 @@ export function createManifest(config, notes, apk, inspected) {
   if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version)) throw new Error("Invalid release version");
   const versionCode = config.bundle?.android?.versionCode;
   if (!Number.isInteger(versionCode) || versionCode < 1 || versionCode > 2100000000) throw new Error("Set an explicit Android versionCode");
-  if (inspected.packageId !== "com.jarvis.app" || inspected.versionName !== version || inspected.versionCode !== versionCode || inspected.minSdk !== 24 || !inspected.arm64) throw new Error("Built APK does not match release configuration");
+  if (inspected.packageId !== "com.ansh.ai" || inspected.versionName !== version || inspected.versionCode !== versionCode || inspected.minSdk !== 24 || !inspected.arm64) throw new Error("Built APK does not match release configuration");
   if (notes.versionName !== version || !notes.title || notes.title.length > 180) throw new Error("Missing or mismatched release notes");
   for (const key of ["features", "fixes"]) {
     const rows = notes[key];
@@ -71,9 +71,9 @@ export function createManifest(config, notes, apk, inspected) {
   if (!apk.length) throw new Error("Empty APK");
   return {
     schemaVersion: 1, versionName: version, versionCode,
-    channel: version.includes("-") ? "beta" : "stable", packageId: "com.jarvis.app", minSdk: inspected.minSdk,
+    channel: version.includes("-") ? "beta" : "stable", packageId: "com.ansh.ai", minSdk: inspected.minSdk,
     publishedAt: new Date().toISOString(), title: notes.title, features: notes.features, fixes: notes.fixes,
-    assets: [{ abi: "arm64-v8a", url: `${repo}/releases/download/v${version}/JARVIS-v${version}-arm64.apk`, size: apk.length, sha256: createHash("sha256").update(apk).digest("hex") }],
+    assets: [{ abi: "arm64-v8a", url: `${repo}/releases/download/v${version}/ANSH-v${version}-arm64.apk`, size: apk.length, sha256: createHash("sha256").update(apk).digest("hex") }],
   };
 }
 

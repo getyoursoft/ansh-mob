@@ -37,7 +37,7 @@ import org.json.JSONObject
 
 /** All entry points use the same lock and durable state, including workers and receivers. */
 internal object AppUpdates {
-    private const val PERIOD = 6 * 60 * 60 * 1000L
+    private const val PERIOD = 15 * 60 * 1000L
     private const val NOTIFICATION = 7460
     private const val CHANNEL = "jarvis_app_updates"
     @Volatile var foreground = false
@@ -182,7 +182,7 @@ internal object AppUpdates {
         if (previous.optString("phase") in setOf("downloading", "installing", "awaiting_confirmation")) return
         try {
             val beta = p.getString("channel", "stable") == "beta"
-            val raw = json(ctx, "https://api.github.com/repos/AnaaySampat/jarvis/releases" + if (beta) "?per_page=20" else "/latest", true)
+            val raw = json(ctx, "https://api.github.com/repos/mastgamerz37-ux/ansh-mob/releases" + if (beta) "?per_page=20" else "/latest", true)
             val releases = if (beta) JSONArray(raw) else JSONArray().put(JSONObject(raw))
             val current = installed(ctx)
             var chosen: JSONObject? = null
@@ -235,7 +235,7 @@ internal object AppUpdates {
                 save(ctx, JSONObject().put("release", candidate).put("phase", "available"))
             } else { previous.remove("error"); save(ctx, previous) }
             p.edit().putLong("checkedAt", now).remove("retryAt").putInt("failures", 0).commit()
-            if (p.getBoolean("autoDownload", false) && state(ctx).optString("phase") == "available" && eligible(ctx)) download(ctx, true)
+            if (p.getBoolean("autoDownload", true) && state(ctx).optString("phase") == "available" && eligible(ctx)) download(ctx, true)
         } catch (e: Exception) {
             val attempts = (p.getInt("failures", 0) + 1).coerceAtMost(6)
             p.edit().putInt("failures", attempts).putLong("retryAt", maxOf(p.getLong("retryAt", 0), now + TimeUnit.MINUTES.toMillis(5L shl (attempts - 1)))).commit()
@@ -255,7 +255,7 @@ internal object AppUpdates {
         val asset = release.getJSONObject("asset")
         clearDownload(ctx, s); file(ctx).parentFile!!.mkdirs()
         val request = DownloadManager.Request(Uri.parse(asset.getString("url")))
-            .setTitle("JARVIS ${release.getString("versionName")}").setDescription("Downloading app update")
+            .setTitle("ANSH ${release.getString("versionName")}").setDescription("Downloading app update")
             .setDestinationUri(Uri.fromFile(file(ctx))).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
             .setAllowedOverMetered(!wifi).setAllowedOverRoaming(false)
         if (wifi) request.setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI)

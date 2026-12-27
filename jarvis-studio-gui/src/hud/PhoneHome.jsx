@@ -300,6 +300,7 @@ export function Composer({
   busy,
   placeholder,
   prefill,
+  showMic = false,
   onSend,
   onWarm,
   onListen,
@@ -413,7 +414,16 @@ export function Composer({
           <button type="button" className="ph-go ph-go--stop" onClick={onStop} aria-label="Stop">
             <Icon name="stop" size={16} strokeWidth={2} />
           </button>
-        ) : Core && typeof Core === "function" && Core.name === "FakeOrb" ? (
+        ) : showMic ? (
+          <button
+            type="button"
+            className="ph-go ph-go--mic"
+            onClick={onListen}
+            aria-label={status === "listening" ? "Send now" : "Talk"}
+          >
+            <Icon name="mic" size={19} strokeWidth={2} />
+          </button>
+        ) : (
           <span className="ph-go ph-go--orb">
             <Core
               status={status}
@@ -423,15 +433,6 @@ export function Composer({
               label={status === "listening" ? "Send now" : "Talk"}
             />
           </span>
-        ) : (
-          <button
-            type="button"
-            className="ph-go ph-go--mic"
-            onClick={onListen}
-            aria-label={status === "listening" ? "Send now" : "Talk"}
-          >
-            <Icon name="mic" size={19} strokeWidth={2} />
-          </button>
         )}
       </form>
       {more && (

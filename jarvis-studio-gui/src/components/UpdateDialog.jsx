@@ -45,7 +45,7 @@ export default function UpdateDialog({ updater }) {
           <button className="update-close" type="button" aria-label="Remind me tomorrow" onClick={close}><Icon name="close" size={20} /></button>
         </header>
         <div className="update-content">
-          <h2 id="update-title">{release ? "A new update is available" : busy ? "Checking for updates…" : state.error ? "Couldn't check for updates" : "You're up to date"}</h2>
+          <h2 id="update-title">{release ? "New update is here!" : busy ? "Checking for updates…" : state.error ? "Couldn't check for updates" : "You're up to date"}</h2>
           <p id="update-description" className="update-meta">
             {release ? <>ANSH {release.versionName}{release.channel === "beta" && <span className="update-beta">Beta</span>}{release.asset && ` · ${formatUpdateBytes(release.asset.size)}`}</> : `Installed: ANSH ${state.currentVersion || "…"}`}
           </p>
@@ -64,7 +64,7 @@ export default function UpdateDialog({ updater }) {
           {!release && Boolean(state.retryAt) && <p className="update-note">Next retry after {new Date(state.retryAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.</p>}
         </div>
         <footer className="update-actions">
-          {release && !release.incompatible && !release.legacy && !downloading && !installing && <button className="update-primary" type="button" disabled={busy} onClick={() => void act(ready ? "install" : "download")}>{busy ? "Please wait…" : ready ? "Install update" : "Download update"}</button>}
+          {release && !release.incompatible && !release.legacy && !downloading && !installing && <button className="update-primary" type="button" disabled={busy} onClick={() => void act(ready ? "install" : "download")}>{busy ? "Please wait…" : ready ? "Install now" : "Download & install"}</button>}
           {release?.legacy && <button className="update-primary" type="button" onClick={() => void invoke("plugin:phone|open_url", { url: release.url }).catch(() => {})}>View release</button>}
           {downloading && <button className="update-secondary" type="button" disabled={busy} onClick={() => void act("cancel")}>Cancel download</button>}
           {release ? <div className="update-secondary-actions"><button type="button" onClick={close}>{downloading ? "Continue in background" : "Remind me tomorrow"}</button><button type="button" onClick={skip}>Skip this version</button></div> : <button className="update-primary" type="button" onClick={close}>Done</button>}

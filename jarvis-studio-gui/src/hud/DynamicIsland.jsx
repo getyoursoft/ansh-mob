@@ -1,6 +1,7 @@
 /* DynamicIsland.jsx — floating ANSH voice overlay (compact notch pill & expanded card).
- * Automatically shows when the user speaks, listens, thinks, or receives an answer,
- * and auto-hides 5 seconds after returning to idle. */
+ * NEVER pops up on app open / restored chats / greetings.
+ * Shows ONLY when ANSH becomes active (user speaks, taps mic, or sends a request),
+ * and automatically disappears 5 seconds after returning to idle. */
 import { useEffect, useRef, useState } from "react";
 import Icon from "../components/Icon";
 import { stripMarkdownForSpeech } from "../brain/formatting";
@@ -33,14 +34,13 @@ export default function DynamicIsland({
   onExpandVoice,
   disabled = false,
 }) {
+  const [visible, setVisible] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [dismissedAt, setDismissedAt] = useState(null);
-  const [autoHiddenAt, setAutoHiddenAt] = useState(null);
-  const [lastTurnKey, setLastTurnKey] = useState("");
-  const [bump, setBump] = useState(0);
   const hideTimer = useRef(null);
+  const wasActive = useRef(false);
+  const active = status !== "idle";
 
-  // Extract the latest user prompt + assistant reply
+  // Extract latest user prompt + assistant reply (for display when active/just finished).
   let lastQ = "";
   let lastA = "";
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -52,60 +52,79 @@ export default function DynamicIsland({
     }
   }
 
-  const active = status !== "idle";
-  const turnKey = `${status}:${messages.length}:${lastA.slice(0, 24)}`;
-
-  const [initialized, setInitialized] = useState(false);
-  if (!initialized) {
-    setInitialized(true);
-    setLastTurnKey(turnKey);
-    if (!active) setAutoHiddenAt(turnKey);
-  } else if (turnKey !== lastTurnKey) {
-    setLastTurnKey(turnKey);
-    if (active || lastA) {
-      setDismissedAt(null);
-      setAutoHiddenAt(null);
-      if (status === "speaking" || (status === "thinking" && lastQ) || (!active && lastA)) {
-        setExpanded(true);
-      }
-    }
-  }
-
-  const hasContent = active || (Boolean(lastA) && messages.length > 0);
-  const visible =
-    !disabled &&
-    hasContent &&
-    dismissedAt !== turnKey &&
-    autoHiddenAt !== turnKey;
-
-  // Auto-hide 5 seconds after returning to idle.
+  // Strictly event-driven on `status`:
+  // - App launch with `status === "idle"` + restored messages => stays HIDDEN.
+  // - `idle` -> active (user speaks / taps Talk / sends prompt) => SHOWS immediately.
+  // - active -> `idle` (finished replying) => shows reply, AUTO-HIDES after 5 seconds.
   useEffect(() => {
-    if (hideTimer.current) {
-      clearTimeout(hideTimer.current);
-      hideTimer.current = null;
-    }
-    if (!visible || active) return;
-    hideTimer.current = setTimeout(() => {
-      setAutoHiddenAt(turnKey);
-      setExpanded(false);
-      hideTimer.current = null;
-    }, AUTO_HIDE_MS);
-    return () => {
+    const clearTimer = () => {
       if (hideTimer.current) {
         clearTimeout(hideTimer.current);
         hideTimer.current = null;
       }
     };
-  }, [visible, active, turnKey, bump]);
 
-  if (!visible) return null;
+    if (disabled) {
+      clearTimer();
+      const t = setTimeout(() => {
+        setVisible(false);
+        setExpanded(false);
+      }, 0);
+      return () => clearTimeout(t);
+    }
+
+    if (active) {
+      clearTimer();
+      wasActive.current = true;
+      const expandNow = status === "speaking" || (status === "thinking" && Boolean(lastQ));
+      const t = setTimeout(() => {
+        setVisible(true);
+        if (expandNow) setExpanded(true);
+      }, 0);
+      return () => clearTimeout(t);
+    }
+
+    if (wasActive.current) {
+      wasActive.current = false;
+      clearTimer();
+      const tShow = setTimeout(() => {
+        setVisible(true);
+        if (lastA) setExpanded(true);
+      }, 0);
+      hideTimer.current = setTimeout(() => {
+        setVisible(false);
+        setExpanded(false);
+        hideTimer.current = null;
+      }, AUTO_HIDE_MS);
+      return () => {
+        clearTimeout(tShow);
+        clearTimer();
+      };
+    }
+
+    return clearTimer;
+  }, [active, status, disabled, lastQ, lastA]);
+
+  const scheduleHide = () => {
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    if (!active) {
+      hideTimer.current = setTimeout(() => {
+        setVisible(false);
+        setExpanded(false);
+        hideTimer.current = null;
+      }, AUTO_HIDE_MS);
+    }
+  };
+
+  if (!visible || disabled) return null;
 
   const dismiss = () => {
     if (hideTimer.current) {
       clearTimeout(hideTimer.current);
       hideTimer.current = null;
     }
-    setDismissedAt(turnKey);
+    wasActive.current = false;
+    setVisible(false);
     setExpanded(false);
     if (active) onStop?.();
   };
@@ -115,10 +134,9 @@ export default function DynamicIsland({
       clearTimeout(hideTimer.current);
       hideTimer.current = null;
     }
-    setDismissedAt(null);
-    setAutoHiddenAt(null);
+    wasActive.current = true;
+    setVisible(true);
     setExpanded(true);
-    setBump((b) => b + 1);
     onListen?.();
   };
 
@@ -130,7 +148,7 @@ export default function DynamicIsland({
           className={`di-pill${active ? " is-active" : ""}`}
           onClick={() => {
             setExpanded(true);
-            setBump((b) => b + 1);
+            scheduleHide();
           }}
           aria-label="Open ANSH Dynamic Island"
         >
@@ -151,7 +169,7 @@ export default function DynamicIsland({
           ? "Working on it…"
           : status === "speaking"
             ? lastA || "Speaking…"
-            : lastA || "Ready when you are.";
+            : lastA || "Done.";
 
   return (
     <div className="di-wrap" role="dialog" aria-label="ANSH live voice response">
@@ -167,7 +185,11 @@ export default function DynamicIsland({
               type="button"
               className="di-icon-btn"
               onClick={() => {
-                setDismissedAt(turnKey);
+                if (hideTimer.current) {
+                  clearTimeout(hideTimer.current);
+                  hideTimer.current = null;
+                }
+                setVisible(false);
                 setExpanded(false);
                 onExpandVoice?.();
               }}
@@ -181,7 +203,7 @@ export default function DynamicIsland({
               className="di-icon-btn"
               onClick={() => {
                 setExpanded(false);
-                setBump((b) => b + 1);
+                scheduleHide();
               }}
               aria-label="Collapse to notch"
               title="Collapse"

@@ -20,48 +20,46 @@ describe("speechEnd", () => {
   const endOf = (levels: number[], noSpeechTicks?: number) =>
     speechEnd(levels.slice(0, endsAt(levels, noSpeechTicks) + 1), noSpeechTicks);
 
-  it("ends 1.4 s after the speaker stops, not before", () => {
-    const levels = [...room(5), ...talk(20), ...room(30)];
-    expect(endsAt(levels)).toBe(5 + 20 - 1 + 14);
-    expect(endOf(levels)).toEqual({ heard: true, silenceMs: 1400 });
+  it("ends 0.8 s after the speaker stops, not before", () => {
+    const levels = [...room(5), ...talk(20), ...room(20)];
+    expect(endsAt(levels)).toBe(5 + 20 - 1 + 8);
+    expect(endOf(levels)).toEqual({ heard: true, silenceMs: 800 });
   });
   it("hears a command that starts the instant the mic opens", () => {
-    const at = endsAt([...talk(20), ...room(30)]);
-    expect(at).toBeGreaterThanOrEqual(20 + 11);
-    expect(at).toBeLessThanOrEqual(20 + 14);
+    const at = endsAt([...talk(20), ...room(20)]);
+    expect(at).toBeGreaterThanOrEqual(20 + 5);
+    expect(at).toBeLessThanOrEqual(20 + 8);
   });
   it("waits through a short pause", () => {
-    const first = [...room(5), ...talk(10), ...room(10), ...talk(10)];
-    expect(endsAt([...first, ...room(30)])).toBeGreaterThan(first.length);
+    const first = [...room(5), ...talk(10), ...room(6), ...talk(10)];
+    expect(endsAt([...first, ...room(20)])).toBeGreaterThan(first.length);
   });
-  it("lets a first pause of 1.2 s go by, and waits 2 s once the speaker went on", () => {
-    // "turn on the torch … and set an alarm" (2026-12-04): the 1.4 s window plus a word's
-    // fade was borderline, and one cut pause ran half the chain.
-    const levels = [...room(5), ...talk(10), ...room(12), ...talk(10), ...room(30)];
-    expect(endsAt(levels)).toBe(5 + 10 + 12 + 10 - 1 + 20);
-    expect(endOf(levels)).toEqual({ heard: true, silenceMs: 2000 });
+  it("lets a first pause of 0.6 s go by, and waits 1.3 s once the speaker went on", () => {
+    const levels = [...room(5), ...talk(10), ...room(6), ...talk(10), ...room(20)];
+    expect(endsAt(levels)).toBe(5 + 10 + 6 + 10 - 1 + 13);
+    expect(endOf(levels)).toEqual({ heard: true, silenceMs: 1300 });
   });
-  it("after a resume, 1.2 s and 1.8 s pauses between the parts of a chain go by", () => {
+  it("after a resume, 0.9 s and 1.0 s pauses between the parts of a chain go by", () => {
     const parts = [
       ...room(5),
       ...talk(10),
       ...room(6), // a 600 ms breath, then the speaker goes on: a resume
       ...talk(10),
-      ...room(12), // 1.2 s
+      ...room(9), // 0.9 s
       ...talk(10),
-      ...room(18), // 1.8 s
+      ...room(10), // 1.0 s
       ...talk(10),
     ];
-    expect(endsAt([...parts, ...room(30)])).toBe(parts.length - 1 + 20);
+    expect(endsAt([...parts, ...room(20)])).toBe(parts.length - 1 + 13);
   });
   it("doesn't take a breath inside a phrase for a resume", () => {
     const parts = [...room(5), ...talk(10), ...room(3), ...talk(10)]; // 300 ms
-    expect(endsAt([...parts, ...room(30)])).toBe(parts.length - 1 + 14);
+    expect(endsAt([...parts, ...room(20)])).toBe(parts.length - 1 + 8);
   });
-  it("gives up after 8 s of nothing, ignoring a single blip", () => {
-    const levels = [...room(30), 0.2, ...room(70)];
-    expect(endsAt(levels)).toBe(79);
-    expect(endOf(levels)).toEqual({ heard: false, silenceMs: 8000 });
+  it("gives up after 5 s of nothing, ignoring a single blip", () => {
+    const levels = [...room(30), 0.2, ...room(40)];
+    expect(endsAt(levels)).toBe(49);
+    expect(endOf(levels)).toEqual({ heard: false, silenceMs: 5000 });
   });
   it("gives up sooner when asked to (the rest of a chain: 4 s)", () => {
     expect(endsAt(room(60), 40)).toBe(39);
@@ -73,7 +71,7 @@ describe("speechEnd", () => {
       0, 0, 0.0145, 0.0153, 0.0113, 0.0103, 0.0086, 0.0076, 0.0068, 0.006, 0.0057, 0.0054, 0.005,
       0.0047, 0.0044, 0.0041, 0.0034, 0.0038, 0.0039, 0.0039,
     ];
-    expect(endsAt([...settling, ...Array<number>(80).fill(0.0037)])).toBeGreaterThanOrEqual(79);
+    expect(endsAt([...settling, ...Array<number>(60).fill(0.0037)])).toBeGreaterThanOrEqual(49);
   });
   it("never ends on an analyser that reads only zeros", () => {
     expect(endsAt(Array<number>(200).fill(0))).toBe(-1);
@@ -381,9 +379,9 @@ describe("MicRecorder segments (barge-in pre-roll)", () => {
     const history = [...Array(10).fill(0.002), ...Array(6).fill(0.2)];
     mic.onSpeechEnd(done, undefined, history);
     level = 0.002;
-    vi.advanceTimersByTime(1300);
+    vi.advanceTimersByTime(700);
     expect(done).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(2000);
+    vi.advanceTimersByTime(1000);
     expect(done).toHaveBeenCalledTimes(1);
     expect(done.mock.calls[0][0]).toMatchObject({ heard: true });
     await mic.stop();

@@ -45,18 +45,13 @@ class CommandCapture(seed: ShortArray, private val sampleRate: Int) {
         /** Speech comes in runs; a lone loud chunk is a room blip (live 2026-10-11: scattered
          *  single blips added up to "speech" and kept a silent wake recording for 6–8 s). */
         const val MIN_RUN_CHUNKS = 2
-        /** The pause that ends a command. At 1 s, "turn on the torch … and set an alarm"
-         *  was cut at its first breath (2026-12-04 audit: the longest pause that survived
-         *  was 880 ms, and 1.2 s between the parts of a chain always cut it). 1.4 s is
-         *  tap-to-talk's window (stt.ts). A one-breath command is sent 0.4 s later:
-         *  accepted, chained commands matter more. */
-        const val SILENCE_MS = 1_400L
+        /** The pause that ends a command. Matches tap-to-talk's snappy 0.8 s window (stt.ts). */
+        const val SILENCE_MS = 800L
         /** Speech again after a pause this long: the speaker is going on to another part ... */
         const val RESUME_GAP_MS = 400L
-        /** ... so from then on it takes this long a pause to end the command: the speaker
-         *  may stop to pick the next part again (2026-12-04). */
-        const val LONG_SILENCE_MS = 2_000L
-        const val NO_SPEECH_MS = 4_000L
+        /** ... so from then on it takes this long a pause to end the command. */
+        const val LONG_SILENCE_MS = 1_300L
+        const val NO_SPEECH_MS = 3_000L
         /** 10 s cut a 12 s chain (2026-12-04); the pre-roll adds up to 3 s to the clip. */
         const val MAX_MS = 15_000L
     }

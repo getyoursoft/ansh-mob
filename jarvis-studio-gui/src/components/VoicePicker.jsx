@@ -36,8 +36,8 @@ export default function VoicePicker({ value, onChange }) {
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >
-        <option value="">Automatic — Google Neural TTS (best available)</option>
-        <optgroup label="Google Gemini Neural (most realistic)">
+        <option value="">Automatic — Google TTS (instant &amp; natural)</option>
+        <optgroup label="Google Gemini Neural (uses Gemini key quota)">
           {GEMINI_TTS_VOICES.map((v) => (
             <option key={v.id} value={v.id}>
               {v.name} — {v.desc}
@@ -57,9 +57,11 @@ export default function VoicePicker({ value, onChange }) {
         )}
       </select>
       <p className="sp-desc">
-        {isGeminiVoice || !value
-          ? "Uses Google Gemini Neural TTS (Hindi, Hinglish & English) when a Gemini key is saved, and auto-switches to Google/Natural device voices if quota is hit."
-          : voices === null
+        {isGeminiVoice
+          ? "Uses Google Gemini Neural TTS (Hindi, Hinglish & English) with automatic fallback to your phone's Google TTS if quota is hit or slow."
+          : !value
+            ? "Uses your phone's built-in Google Speech Services (instant, natural Hindi/Hinglish/English, zero API quota). Pick a Gemini voice above for cloud neural speech."
+            : voices === null
             ? "Loading the phone's voices…"
             : voices.length
               ? "Applies when you save changes. More voices come from the phone's speech settings."

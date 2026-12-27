@@ -492,7 +492,7 @@ export async function chatOverLadder(
 
 /** When a chat call hasn't answered by then, a second model is asked in parallel. Typical
  *  turns answer in 1.5–2.5s (measured 2026-09-26). */
-const HEDGE_AFTER_MS = 6_000;
+const HEDGE_AFTER_MS = 3_000;
 
 /** An AbortController that also aborts when `parent` does. */
 function linkedAbort(parent?: AbortSignal): AbortController {

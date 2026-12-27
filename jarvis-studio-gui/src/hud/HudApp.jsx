@@ -593,6 +593,7 @@ export function JarvisHUD({
           wakeOn={wakeActive(sysInfo)}
           placeholder={agentPlaceholder}
           prefill={composerPrefill}
+          showMic
           onSend={ask}
           onWarm={onWarm}
           onListen={onListen}

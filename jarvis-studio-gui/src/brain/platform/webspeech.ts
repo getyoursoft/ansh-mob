@@ -141,7 +141,7 @@ async function speakWithGeminiTTS(text: string, mine: number): Promise<boolean> 
 
     const ctl = new AbortController();
     activeFetchAbort = ctl;
-    const timer = setTimeout(() => ctl.abort(), 12_000);
+    const timer = setTimeout(() => ctl.abort(), 4_500);
     try {
       const res = await platformFetch()(GEMINI_TTS_URL, {
         method: "POST",
@@ -167,10 +167,8 @@ async function speakWithGeminiTTS(text: string, mine: number): Promise<boolean> 
       if (mine !== generation) return false;
 
       if (!res.ok) {
-        // Rotate past spent/invalid keys without blocking speech.
-        if (res.status === 429) geminiKeyCooldown.set(i, Date.now() + 60_000);
-        else if (res.status === 401 || res.status === 403)
-          geminiKeyCooldown.set(i, Date.now() + 10 * 60_000);
+        // Rotate past spent/failing keys for 5m so voice never stalls or burns quota.
+        geminiKeyCooldown.set(i, Date.now() + 5 * 60_000);
         continue;
       }
       const data = (await res.json()) as {
@@ -402,10 +400,14 @@ export const webSpeechTTS: TextToSpeech = {
 
     const mine = ++generation;
 
-    // Tier 1: Google Gemini Neural TTS (ultra-natural Hindi/Hinglish/English voice)
-    // whenever a Gemini API key is configured. Silently rotates keys on quota 429
-    // and falls back to Google/local voices if exhausted or offline.
-    if (geminiKeys.length > 0 && (!voiceName || voiceName.startsWith("gemini:"))) {
+    // Tier 1: Google Gemini Neural TTS.
+    // On Android (inTauri), default "" uses the phone's instant native Google TTS engine
+    // (zero quota burn, zero autoplay issues, ~100ms start). Gemini Neural TTS runs on
+    // Android only when explicitly picked (`gemini:*`) — and fails over fast (4.5s max).
+    const wantGemini = inTauri()
+      ? voiceName.startsWith("gemini:")
+      : !voiceName || voiceName.startsWith("gemini:");
+    if (geminiKeys.length > 0 && wantGemini) {
       const ok = await speakWithGeminiTTS(clean, mine);
       if (mine !== generation) return false;
       if (ok) return true;
@@ -479,7 +481,7 @@ export const webSpeechTTS: TextToSpeech = {
           const lang = detectSpeechLang(clean);
           u.lang = lang === "en" ? navigator.language || "en-IN" : lang;
         }
-        u.rate = 0.98;
+        u.rate = 1.0;
         u.pitch = 1.0;
         let done = false;
         const finish = (toEnd: boolean) => {

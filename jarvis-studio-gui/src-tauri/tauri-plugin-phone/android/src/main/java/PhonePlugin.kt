@@ -854,13 +854,24 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun ensureTts() {
         if (tts != null) return
-        tts = TextToSpeech(activity) { status ->
+        val listener = TextToSpeech.OnInitListener { status ->
             if (status == TextToSpeech.SUCCESS) {
                 ttsReady = true
                 configureTtsVoice()
                 pendingSpeak?.let { speakNow(it) }
                 pendingSpeak = null
             }
+        }
+        // Prefer Google Speech Services (com.google.android.tts) for natural voice quality.
+        val hasGoogle = runCatching {
+            activity.packageManager.getPackageInfo("com.google.android.tts", 0)
+            true
+        }.getOrDefault(false)
+        tts = if (hasGoogle) {
+            runCatching { TextToSpeech(activity, listener, "com.google.android.tts") }
+                .getOrElse { TextToSpeech(activity, listener) }
+        } else {
+            TextToSpeech(activity, listener)
         }
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
@@ -891,22 +902,36 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
      *  none chosen (or it was uninstalled), the best installed voice for the device's
      *  language, British English when that language is English. Picked by Android's own
      *  voice fields (locale, quality, offline), never by guessing at voice names. */
-    private fun configureTtsVoice() {
+    private fun configureTtsVoice(forText: String = "") {
         val engine = tts ?: return
         try {
-            engine.setSpeechRate(0.92f)
-            engine.setPitch(0.86f)
+            // Natural rate & pitch (the old 0.92 / 0.86 made voices sound slow and robotic).
+            engine.setSpeechRate(1.0f)
+            engine.setPitch(1.0f)
             val voices = installedVoices(engine)
-            voices.firstOrNull { it.name == chosenVoice }?.let {
-                engine.voice = it
-                return
+            if (chosenVoice.isNotEmpty() && !chosenVoice.startsWith("gemini:")) {
+                voices.firstOrNull { it.name == chosenVoice }?.let {
+                    engine.voice = it
+                    return
+                }
             }
+            val isHindi = forText.any { it in '\u0900'..'\u097F' }
             val device = Locale.getDefault()
-            val want = if (device.language == Locale.ENGLISH.language) Locale.UK else device
+            val want = when {
+                isHindi -> Locale("hi", "IN")
+                device.language == Locale.ENGLISH.language -> {
+                    if (device.country.equals("IN", ignoreCase = true)) Locale("en", "IN")
+                    else device
+                }
+                else -> device
+            }
+            // Prefer highest-quality local/ready voice first so speech starts instantly.
             val best = compareByDescending<android.speech.tts.Voice> { it.quality }
                 .thenBy { it.isNetworkConnectionRequired }
             val picked = voices.filter { it.locale.language == want.language && it.locale.country == want.country }
                 .minWithOrNull(best)
+                ?: voices.filter { it.locale.language == want.language && it.locale.country.equals("IN", ignoreCase = true) }
+                    .minWithOrNull(best)
                 ?: voices.filter { it.locale.language == want.language }.minWithOrNull(best)
             if (picked != null) engine.voice = picked else engine.language = want
         } catch (_: Exception) {
@@ -921,6 +946,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun speakNow(text: String) {
         val engine = tts ?: return
+        configureTtsVoice(text)
         // The engine rejects a text over its limit whole, so a long reply goes as pieces
         // cut at pauses, queued behind the first.
         val pieces = speechChunks(text, TextToSpeech.getMaxSpeechInputLength())

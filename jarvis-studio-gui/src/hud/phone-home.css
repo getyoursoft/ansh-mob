@@ -359,10 +359,9 @@
   height: 64px;
   padding: 0 8px 0 22px;
   border-radius: 32px;
-  background: color-mix(in oklab, var(--h-card) 88%, transparent);
+  background: #0d0e10;
   border: 1px solid var(--h-line-2);
-  backdrop-filter: blur(16px);
-  transition: border-color 0.3s ease;
+  transition: border-color 0.25s ease;
 }
 .ph-field:focus-within,
 .ph-bar--listening .ph-field {
@@ -572,12 +571,22 @@
   display: flex;
   flex-direction: column;
   gap: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 0 20px;
 }
 
 .ph--minimal {
+  flex: 1 1 auto;
+  min-height: 0;
   justify-content: space-between;
-  padding: 12px 0 14px;
+  padding: 10px 0 12px;
+}
+.ph--minimal.ph--hushed {
+  opacity: 1;
 }
 .ph-greet {
   width: 100%;
@@ -600,20 +609,20 @@
   color: rgba(255, 255, 255, 0.52);
 }
 
-/* Centerpiece obsidian matte voice orb */
+/* Centerpiece obsidian matte voice orb — responsive so short screens & open keyboard never clip */
 .ph-orb-stage {
-  flex: 1 0 auto;
+  flex: 1 1 auto;
   display: grid;
   place-items: center;
-  min-height: 250px;
-  margin: 12px 0;
+  min-height: 150px;
+  margin: 8px 0;
 }
 .ph-orb-btn {
   position: relative;
   display: grid;
   place-items: center;
-  width: 248px;
-  height: 248px;
+  width: clamp(160px, 30vh, 240px);
+  height: clamp(160px, 30vh, 240px);
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -632,20 +641,20 @@
   transition: border-color 0.3s ease, transform 0.35s ease;
 }
 .ph-orb-ring--1 {
-  width: 246px;
-  height: 246px;
+  width: 98%;
+  height: 98%;
 }
 .ph-orb-ring--2 {
-  width: 212px;
-  height: 212px;
+  width: 85%;
+  height: 85%;
 }
 .ph-orb-ring--3 {
-  width: 178px;
-  height: 178px;
+  width: 72%;
+  height: 72%;
 }
 .ph-orb-btn--listening .ph-orb-ring--1,
 .ph-orb-btn--speaking .ph-orb-ring--1 {
-  border-color: rgba(245, 166, 35, 0.22);
+  border-color: rgba(245, 166, 35, 0.24);
   animation: ph-ring-pulse 2.2s ease-in-out infinite;
 }
 .ph-orb-btn--listening .ph-orb-ring--2,
@@ -659,8 +668,8 @@
 .ph-orb-core {
   display: grid;
   place-items: center;
-  width: 146px;
-  height: 146px;
+  width: 59%;
+  height: 59%;
   border-radius: 50%;
   background: radial-gradient(
     circle at 50% 24%,
@@ -672,7 +681,20 @@
   box-shadow:
     inset 0 3px 24px rgba(255, 255, 255, 0.08),
     inset 0 -10px 28px rgba(0, 0, 0, 0.72),
-    0 22px 54px rgba(0, 0, 0, 0.85);
+    0 20px 46px rgba(0, 0, 0, 0.85);
+}
+@media (max-height: 580px) {
+  .ph-orb-stage {
+    min-height: 112px;
+    margin: 4px 0;
+  }
+  .ph-orb-btn {
+    width: 112px;
+    height: 112px;
+  }
+  .ph--minimal .ph-hello {
+    font-size: 24px;
+  }
 }
 
 /* Shared 7-bar waveform (Home Orb + Standby Orb) */

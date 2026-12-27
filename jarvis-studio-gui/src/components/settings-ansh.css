@@ -1,7 +1,6 @@
 /* settings-ansh.css — matte-black monochrome grouped-card redesign for Settings.jsx */
 .settings-overlay {
-  background: rgba(0, 0, 0, 0.78);
-  backdrop-filter: blur(10px);
+  background: rgba(0, 0, 0, 0.86);
 }
 
 .sp {

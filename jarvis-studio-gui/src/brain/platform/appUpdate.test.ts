@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 import { appUpdate, featureSummary, formatUpdateBytes, shouldOfferUpdate, type AppUpdateState } from "./appUpdate";
-const available: AppUpdateState = { eligible: true, release: { id: "v3.0.0", versionName: "3.0.0", url: "https://github.com/AnaaySampat/jarvis/releases/tag/v3.0.0", features: [], fixes: [] } };
+const available: AppUpdateState = { eligible: true, release: { id: "v3.0.0", versionName: "3.0.0", url: "https://github.com/mastgamerz37-ux/ansh-mob/releases/tag/v3.0.0", features: [], fixes: [] } };
 describe("Android update presentation", () => {
   it("uses the supplied feature count, including fix-only and single-feature releases", () => {
     expect(featureSummary([])).toBe("Improvements and fixes");

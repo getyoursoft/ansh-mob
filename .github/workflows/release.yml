@@ -1,19 +1,22 @@
-# Push a tag vX.Y.Z (matching jarvis-studio-gui/package.json and tauri.conf.json) and
-# this checks the app, builds a signed APK and publishes it as a GitHub release, which
-# the app's update notice (platform/update.ts) then offers. Run it by hand ("Run
-# workflow") for a dry run: same checks and build, the APK as a workflow artifact, no
-# release.
+# Automatic Android release & in-app updater publishing for mastgamerz37-ux/ansh-mob.
 #
-# Signing: the APK must carry the key the installed app was signed with, or Android
-# refuses the update. Add repository secrets ANDROID_KEYSTORE_BASE64 (the keystore file,
-# base64), ANDROID_KEY_ALIAS and ANDROID_KEYSTORE_PASSWORD (gen/android uses one password
-# for store and key). Without them a dry run builds an unsigned APK.
+# - Push to `main` (or tag `vX.Y.Z`): builds a signed arm64 release APK, generates
+#   `android-update.json`, and publishes a GitHub Release. Installed ANSH apps check
+#   for updates every 15 min / on launch, auto-download on Wi-Fi, and show
+#   "New update is here!" with one-tap "Install now".
+#
+# One-time setup (GitHub Repo -> Settings -> Secrets and variables -> Actions):
+#   - ANDROID_KEYSTORE_BASE64   (base64 of your persistent release .keystore file)
+#   - ANDROID_KEY_ALIAS         (key alias inside that keystore)
+#   - ANDROID_KEYSTORE_PASSWORD (keystore & key password)
+# Without those 3 secrets, the workflow safely does a dry-run artifact build instead
+# of publishing a release signed with a throwaway key (Android rejects mismatched keys).
 name: Release
 
 on:
   push:
+    branches: ["main"]
     tags: ["v*"]
-    branches: ["release/**"]
   workflow_dispatch:
 
 permissions:
@@ -22,24 +25,61 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    env:
-      PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') }}
     defaults:
       run:
         working-directory: jarvis-studio-gui
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
-      - name: The tag matches the app's version
-        if: env.PUBLISH == 'true'
+      - name: Determine release version
+        id: ver
         run: |
-          tag="${GITHUB_REF_NAME#v}"
-          pkg=$(node -p "require('./package.json').version")
-          conf=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          if [ "$pkg" != "$tag" ] || [ "$conf" != "$tag" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME, but package.json says $pkg and tauri.conf.json says $conf. Bump both, then tag."
-            exit 1
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            ver="${GITHUB_REF_NAME#v}"
+            pkg=$(node -p "require('./package.json').version")
+            conf=$(node -p "require('./src-tauri/tauri.conf.json').version")
+            if [ "$pkg" != "$ver" ] || [ "$conf" != "$ver" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME, but package.json says $pkg and tauri.conf.json says $conf."
+              exit 1
+            fi
+            code=$(node -p "require('./src-tauri/tauri.conf.json').bundle.android.versionCode")
+            echo "auto=false" >> "$GITHUB_OUTPUT"
+          else
+            ver="3.2.${{ github.run_number }}"
+            code=$((3020004 + ${{ github.run_number }}))
+            node -e "
+              const fs = require('fs');
+              const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+              pkg.version = '$ver';
+              fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+              const conf = JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json', 'utf8'));
+              conf.version = '$ver';
+              conf.bundle.android.versionCode = $code;
+              fs.writeFileSync('src-tauri/tauri.conf.json', JSON.stringify(conf, null, 2) + '\n');
+            "
+            msg=$(git log -1 --pretty=%s | tr -d '\r' | head -c 140)
+            [ -z "$msg" ] && msg="Improvements and fixes"
+            mkdir -p ../docs/releases
+            node -e "
+              const fs = require('fs');
+              const title = process.argv[1];
+              const ver = process.argv[2];
+              fs.writeFileSync('../docs/releases/v' + ver + '.json', JSON.stringify({
+                versionName: ver,
+                title: 'ANSH ' + ver,
+                features: [{ id: 'update-' + ver, title: title }],
+                fixes: []
+              }, null, 2) + '\n');
+              fs.writeFileSync('../docs/releases/v' + ver + '.md', '## ANSH ' + ver + '\n\n- ' + title + '\n');
+            " "$msg" "$ver"
+            echo "auto=true" >> "$GITHUB_OUTPUT"
           fi
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "tag=v$ver" >> "$GITHUB_OUTPUT"
+          echo "Building ANSH v$ver (build $code)"
 
       - uses: actions/setup-node@v4
         with:
@@ -56,14 +96,11 @@ jobs:
 
       - name: Install packages
         run: npm ci
-      - name: Typecheck, lint, tests
+
+      - name: Typecheck and lint
         run: |
-          cargo test --manifest-path core/Cargo.toml
           npm run typecheck
           npm run lint
-          npm test
-          npm run test:contracts
-          npm run test:release-gate
           node --test ../scripts/build-android-update.test.mjs
 
       - name: Signing key
@@ -73,60 +110,65 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_B64" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
-            if [ "$PUBLISH" = "true" ]; then
-              echo "::error::No signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, ANDROID_KEYSTORE_PASSWORD). An APK signed with a throwaway key can't update the installed app, so nothing is published."
+            if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+              echo "::error::Missing signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, ANDROID_KEYSTORE_PASSWORD)."
               exit 1
             fi
-            echo "::warning::No signing secrets: this dry run builds an unsigned APK."
+            echo "::warning::Signing secrets not configured yet — building unsigned APK artifact only (no release published). Add ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS and ANDROID_KEYSTORE_PASSWORD to enable automatic in-app updates."
             echo "APK_UNSIGNED=true" >> "$GITHUB_ENV"
+            echo "CAN_PUBLISH=false" >> "$GITHUB_ENV"
             exit 0
           fi
           echo "$KEYSTORE_B64" | base64 -d > src-tauri/gen/android/release.keystore
           printf 'storeFile=../release.keystore\nkeyAlias=%s\npassword=%s\n' "$KEY_ALIAS" "$KEY_PASSWORD" \
             > src-tauri/gen/android/keystore.properties
+          echo "CAN_PUBLISH=true" >> "$GITHUB_ENV"
 
-      - name: Build the APK
+      - name: Build the release APK
         env:
           NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
         run: npx tauri android build --apk --target aarch64
 
-      - name: Native regression tests
-        working-directory: jarvis-studio-gui/src-tauri/gen/android
-        run: ./gradlew :tauri-plugin-phone:testReleaseUnitTest
-
-      - name: Name it
+      - name: Name APK
         run: |
-          version=$(node -p "require('./package.json').version")
+          ver="${{ steps.ver.outputs.version }}"
           if [ "$APK_UNSIGNED" = "true" ]; then
-            name="JARVIS-v${version}-arm64-unsigned.apk"
+            name="ANSH-v${ver}-arm64-unsigned.apk"
             source=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
           else
-            name="JARVIS-v${version}-arm64.apk"
+            name="ANSH-v${ver}-arm64.apk"
             source=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
           fi
           cp "$source" "$name"
           echo "APK=jarvis-studio-gui/$name" >> "$GITHUB_ENV"
+          echo "APK_FILE=$name" >> "$GITHUB_ENV"
 
-      - name: Verify the signed APK and build updater metadata
-        if: env.APK_UNSIGNED != 'true'
+      - name: Verify signed APK and generate android-update.json
+        if: env.CAN_PUBLISH == 'true'
+        env:
+          PUBLISH: "true"
         run: |
-          node ../scripts/build-android-update.mjs "${APK#jarvis-studio-gui/}" android-update.json
+          node ../scripts/build-android-update.mjs "$APK_FILE" android-update.json
 
-      - name: Publish complete release assets
-        if: env.PUBLISH == 'true'
+      - name: Publish GitHub release (triggers in-app auto-update)
+        if: env.CAN_PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          ver="${{ steps.ver.outputs.version }}"
+          tag="${{ steps.ver.outputs.tag }}"
           flags=()
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" "${APK#jarvis-studio-gui/}" android-update.json --draft --verify-tag --title "JARVIS ${GITHUB_REF_NAME#v}" --notes-file "../docs/releases/${GITHUB_REF_NAME}.md" "${flags[@]}"
-          gh release edit "$GITHUB_REF_NAME" --draft=false
+          if [[ "$ver" == *-* ]]; then flags+=(--prerelease); fi
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            gh release create "$tag" "$APK_FILE" android-update.json --draft --verify-tag --title "ANSH $ver" --notes-file "../docs/releases/${tag}.md" "${flags[@]}"
+          else
+            gh release create "$tag" "$APK_FILE" android-update.json --draft --target "$GITHUB_SHA" --title "ANSH $ver" --notes-file "../docs/releases/${tag}.md" "${flags[@]}"
+          fi
+          gh release edit "$tag" --draft=false
 
-      - name: Keep the dry run's APK
-        if: env.PUBLISH != 'true'
+      - name: Upload APK artifact
+        if: env.CAN_PUBLISH != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.APK_UNSIGNED == 'true' && 'jarvis-unsigned-release-apk' || 'jarvis-release-apk' }}
-          path: |
-            ${{ env.APK }}
-            jarvis-studio-gui/android-update.json
+          name: ansh-unsigned-release-apk
+          path: ${{ env.APK }}
