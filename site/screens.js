@@ -128,10 +128,10 @@ function orb(g, cx, cy, r, glow = 0.55, ring = 0) {
   if (ring > 0) {
     g.beginPath();
     g.arc(cx, cy, r + 7 * ring, 0, Math.PI * 2);
-    g.fillStyle = `rgba(70,217,234,${0.25 * ring})`;
+    g.fillStyle = `rgba(245,166,35,${0.28 * ring})`;
     g.fill();
   }
-  g.shadowColor = `rgba(70,217,234,${glow + 0.25 * ring})`;
+  g.shadowColor = `rgba(245,166,35,${glow + 0.25 * ring})`;
   g.shadowBlur = 14 + 12 * ring;
   const gr = g.createRadialGradient(cx - 0.3 * r, cy - 0.4 * r, 0, cx - 0.3 * r, cy - 0.4 * r, r * 1.75);
   gr.addColorStop(0, "#c8fbff");
@@ -149,11 +149,11 @@ function spinner(g, cx, cy) {
   busy = true;
   g.beginPath();
   g.arc(cx, cy, 5.5, a, a + Math.PI * 1.5);
-  g.strokeStyle = "#46d9ea";
+  g.strokeStyle = "#f5a623";
   g.lineWidth = 2;
   g.stroke();
 }
-// The orange sweep JARVIS's check makes down a screen.
+// The amber sweep ANSH's check makes down a screen.
 function scan(g, w, h, key, on) {
   const e = since(key, on);
   if (e < 0 || e >= 1500) return;
@@ -161,10 +161,10 @@ function scan(g, w, h, key, on) {
   const top = -0.3 * h + easeInOut(e / 1500) * 1.3 * h,
     bh = 0.3 * h;
   const gr = g.createLinearGradient(0, top, 0, top + bh);
-  gr.addColorStop(0, "rgba(255,110,50,0)");
-  gr.addColorStop(0.7, "rgba(255,110,50,0.28)");
-  gr.addColorStop(0.98, "rgba(255,140,80,0.7)");
-  gr.addColorStop(1, "rgba(255,140,80,0)");
+  gr.addColorStop(0, "rgba(245,166,35,0)");
+  gr.addColorStop(0.7, "rgba(245,166,35,0.22)");
+  gr.addColorStop(0.98, "rgba(245,166,35,0.65)");
+  gr.addColorStop(1, "rgba(245,166,35,0)");
   g.fillStyle = gr;
   g.fillRect(0, top, w, bh);
 }
@@ -201,7 +201,7 @@ function statusBar(g, torch) {
 }
 
 function bar(g, label, opts = {}) {
-  box(g, 12, 578, 276, 56, 28, "#0d1215", "#1c2428");
+  box(g, 12, 578, 276, 56, 28, "#0d0e10", "#22242a");
   if (label) txt(g, label, 33, 606, 14, { color: "#8d9da4" });
   const ring = opts.hearing && !STILL ? 0.5 - 0.5 * Math.cos((NOW / 900) * Math.PI * 2) : 0;
   if (opts.hearing) busy = true;
@@ -212,26 +212,26 @@ const APPS = {
   hero(g, st) {
     const d = st.demos.hero;
     oval(g, 0, 0, 300, 648, 150, 142.6, 360, 388.8, [
-      [0, "#0d1a20"],
-      [0.7, "#050709"],
+      [0, "#141519"],
+      [0.7, "#08080a"],
     ]);
     // the sphere sits at (150, 177): set.js draws it
     let a = o("hero.greet", on(d, 0, 2));
     if (a > 0) {
       g.globalAlpha = a;
-      g.fillStyle = "#46d9ea";
+      g.fillStyle = "#f5a623";
       g.fillRect(22, 318, 26, 2);
       txt(g, "Good evening.", 22, 355, 31, { w: 300, color: "#e9f1f3", ls: -0.62 });
       txt(g, "It’s 18° and clear.", 22, 390, 15, { color: "#93a4ab" });
       ["Movie night", "Turn on the flashlight"].forEach((s, i) => {
         const y = 418 + i * 58;
-        box(g, 22, y, 256, 50, 14, "#0c1013", "#1d2428");
-        box(g, 35, y + 12, 26, 26, 8, "#0f2a30");
+        box(g, 22, y, 256, 50, 14, "#111214", "#22242a");
+        box(g, 35, y + 12, 26, 26, 8, "#1c1d22");
         g.beginPath();
         g.moveTo(45, y + 20);
         g.lineTo(53, y + 25);
         g.lineTo(45, y + 30);
-        g.fillStyle = "#46d9ea";
+        g.fillStyle = "#f5a623";
         g.fill();
         txt(g, s, 73, y + 25, 14, { color: "#e9f1f3" });
       });
@@ -245,7 +245,7 @@ const APPS = {
     g.globalAlpha = 1;
     bar(g, null, { hearing: st.hearing });
     const ph = [
-      ["Ask, or say “Hey Jarvis”", d.step === 0 || d.step === 3, "#8d9da4"],
+      ["Ask, or say “Hey Ansh”", d.step === 0 || d.step === 3, "#8d9da4"],
       ["Listening…", d.step === 1, "#8d9da4"],
       [typed(d, 2, "Turn on the flashlight"), d.step === 2, "#e9f1f3"],
     ];
@@ -418,7 +418,7 @@ const APPS = {
       g.beginPath();
       g.arc(150, cy, 28.9, 0, Math.PI * 2);
       g.clip();
-      g.strokeStyle = "#46d9ea";
+      g.strokeStyle = "#f5a623";
       g.lineWidth = 1.5;
       for (let r = 0.75; r < 60; r += 6) {
         g.beginPath();
@@ -428,7 +428,7 @@ const APPS = {
       g.restore();
       g.beginPath();
       g.arc(150, cy, 30, 0, Math.PI * 2);
-      g.strokeStyle = "#46d9ea";
+      g.strokeStyle = "#f5a623";
       g.lineWidth = 2;
       g.stroke();
       txt(g, "Touch the fingerprint sensor", 150, y + 172.5, 12, { color: "#8b969b", align: "center" });
@@ -446,11 +446,11 @@ const APPS = {
   },
 };
 
-// A chat with one of JARVIS's paired devices: header, your message, its replies.
+// A chat with one of ANSH's paired devices: header, your message, its replies.
 function chat(g, title, mine, replies) {
   oval(g, 0, 0, 300, 648, 150, 0, 360, 324, [
     [0, "#0b1418"],
-    [0.7, "#050709"],
+    [0.7, "#08080a"],
   ]);
   g.save();
   g.shadowColor = "#3ecf8e";
@@ -473,7 +473,7 @@ function chat(g, title, mine, replies) {
       x = me ? 280 - w : 20;
     if (a > 0) {
       g.globalAlpha = a;
-      box(g, x, y, w, h, me ? [18, 18, 6, 18] : [18, 18, 18, 6], me ? "#134651" : "#10171b", me ? "#1b5a67" : border || "#1a252b");
+      box(g, x, y, w, h, me ? [18, 18, 6, 18] : [18, 18, 18, 6], me ? "#191b20" : "#111214", me ? "#2a2d36" : border || "#22242a");
       if (spin) spinner(g, x + 21.5, y + h / 2);
       lines.forEach((l, i) => txt(g, l, x + 15 + (spin ? 22 : 0), y + 21 + i * 19.6, 14.5, { color: "#e9f1f3" }));
       g.globalAlpha = 1;
@@ -482,7 +482,7 @@ function chat(g, title, mine, replies) {
   };
   bubble(mine, true, false, null, 1);
   replies.forEach(([s, show, spin, border], i) => bubble(s, false, spin, border, o(`${title}.${i}`, show)));
-  bar(g, "Ask, or say “Hey Jarvis”");
+  bar(g, "Ask, or say “Hey Ansh”");
 }
 
 function mix(a, b, k) {
@@ -874,7 +874,7 @@ export function makeScreens(still) {
       paint[name](g, st);
       return busy;
     },
-    // How much of the phone is showing JARVIS's home (its sphere is drawn in 3D).
+    // How much of the phone is showing ANSH's home (its sphere is drawn in 3D).
     heroWeight(now) {
       NOW = now;
       const v = fades.get("app.hero");

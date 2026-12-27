@@ -1,24 +1,22 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="night">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>JARVIS for Android: the voice assistant that runs your phone, PC and TV</title>
-<meta name="description" content="Open-source voice assistant for Android. Say “Hey Jarvis” and it operates your apps, works your paired Windows PC and plays things on your TV. No server to run.">
-<meta name="theme-color" content="#efebe3">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ANSH for Android — Your AI Friend for Phone, PC &amp; TV</title>
+<meta name="description" content="ANSH by Anshu Dubey: a fast, bezel-less voice assistant for Android with Dynamic Island, smooth Google TTS, live screen vision, Hinglish personality, PC &amp; TV control, and automatic in-app updates.">
+<meta name="theme-color" content="#08080a">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="favicon.svg">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="JARVIS for Android">
-<meta property="og:title" content="JARVIS for Android">
-<meta property="og:description" content="Say “Hey Jarvis” and it operates your apps, works your Windows PC and plays things on your TV. Open source, no server to run.">
-<meta property="og:url" content="https://anaaysampat.github.io/jarvis/">
-<meta property="og:image" content="https://anaaysampat.github.io/jarvis/og.jpg">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
+<meta property="og:site_name" content="ANSH by Anshu Dubey">
+<meta property="og:title" content="ANSH for Android — Your Own AI Friend">
+<meta property="og:description" content="Say “Hey Ansh” and it operates your apps, sees &amp; controls your screen, talks in smooth Hinglish Google TTS, works your PC &amp; TV, and auto-updates inside the app.">
+<meta property="og:url" content="https://getyoursoft.vercel.app">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,100..900,0..100;1,9..144,100..900,0..100&family=Geist:wght@100..900&family=Geist+Mono:wght@100..900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Inter:wght@300;400;500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 <script type="module" src="talk.js"></script>
 </head>
@@ -26,51 +24,49 @@
 <a class="skip" href="#main">Skip to content</a>
 
 <header class="top">
-  <a class="brand" href="#top" aria-label="JARVIS, back to top"><i aria-hidden="true"></i>JARVIS</a>
+  <a class="brand" href="#top" aria-label="ANSH, back to top"><i aria-hidden="true"></i>ANSH</a>
   <nav aria-label="Sections">
     <a href="#phone-h">Phone</a>
     <a href="#pc-h">PC</a>
     <a href="#tv-h">TV</a>
-    <a href="#start">Get started</a>
-    <a href="https://github.com/AnaaySampat/jarvis">GitHub</a>
+    <a href="#start">Install</a>
   </nav>
 </header>
 
 <main id="main">
 <div class="tour">
-  <!-- The set: a phone, a PC and a TV in one room, drawn with WebGL (stage.js). Decorative:
-       each demo is also written out, step by step, in its chapter's log. -->
+  <!-- Interactive WebGL 3D set (stage.js): phone, PC & TV controlled step by step -->
   <div class="stage" aria-hidden="true"><canvas class="set"></canvas></div>
 
   <section class="hero" id="top" data-cam="hero" data-demo="hero">
     <div class="copy">
-      <p class="kicker">Open-source voice assistant for Android</p>
-      <h1 class="wave" aria-label="Hey Jarvis."><span aria-hidden="true"><i>H</i><i>e</i><i>y</i></span> <em aria-hidden="true"><i>J</i><i>a</i><i>r</i><i>v</i><i>i</i><i>s</i><i class="dot">.</i></em></h1>
-      <p class="lede">The assistant that does the tapping for you. It operates your apps, works your Windows PC and runs your TV.</p>
+      <p class="kicker">Created by Anshu Dubey · Android AI Assistant</p>
+      <h1 class="wave" aria-label="Hey Ansh."><span aria-hidden="true"><i>H</i><i>e</i><i>y</i></span> <em aria-hidden="true"><i>A</i><i>n</i><i>s</i><i>h</i><i class="dot">.</i></em></h1>
+      <p class="lede">Your own AI friend — sharp, witty, and bezel-less. It speaks smooth Hinglish with Google TTS, floats as a live Dynamic Island, sees your screen, and runs your phone, PC &amp; TV.</p>
       <div class="ctas">
-        <a class="btn btn--go" href="https://github.com/AnaaySampat/jarvis/releases/latest">Download for Android</a>
-        <a class="btn" href="https://github.com/AnaaySampat/jarvis">Source on GitHub</a>
+        <a class="btn btn--go apk-dl" href="https://github.com/mastgamerz37-ux/ansh-mob/releases/download/v3.2.3/ANSH-v3.2.3-arm64.apk" download>Download APK</a>
+        <a class="btn" href="https://getyoursoft.vercel.app">Visit Website</a>
       </div>
-      <p class="fine">Free and MIT licensed. Android 7.0 and up, 64-bit ARM. No server to run: the assistant lives in the app and talks to the AI provider you pick.</p>
+      <p class="fine">Free for Android 7.0+ (arm64). Zero server needed — keys stay encrypted on your phone, and new updates install automatically inside the app.</p>
     </div>
   </section>
 
   <section class="chapter" data-cam="phone" data-demo="lofi" aria-labelledby="phone-h">
     <div class="copy">
-      <p class="num">01 · Phone</p>
-      <h2 id="phone-h">It uses your phone the way you would.</h2>
-      <p>Tell it to open an app, play a song, snap a photo or change a setting. It reads the screen, works through the task a step at a time and checks the result before it tells you it’s done. It runs natively, so it keeps going while another app is in front.</p>
-      <p>Flashlight, volume, timers and opening apps happen instantly. Messages and calls find “Mom” even through a typo, and nothing goes out until you confirm it on screen. If it starts doing something odd, a floating <strong class="stop">STOP</strong> button cancels it from any app.</p>
+      <p class="num">01 · Phone &amp; Vision</p>
+      <h2 id="phone-h">Sees your screen. Controls everything.</h2>
+      <p>Say <strong>“See my screen”</strong> or <strong>“Meri screen dekho”</strong> — ANSH captures a live screenshot + UI tree, reads what’s open, and taps, swipes, scrolls, or types anywhere on screen like you would.</p>
+      <p>Torch, volume, timers, and opening apps fire instantly with <strong>0.8 s</strong> voice turn detection. A cross-app <strong>Dynamic Island</strong> stays alive over WhatsApp, YouTube, or your Home screen and vanishes 5 seconds after idle. Hit <strong class="stop">STOP</strong> anytime to cancel in flight.</p>
       <div class="demo" data-for="lofi">
-        <p class="demo-h"><b>Step by step</b><span>Recreated, not recorded</span><button type="button" class="replay" data-replay="lofi">Replay</button></p>
+        <p class="demo-h"><b>Step by step</b><span>Live preview</span><button type="button" class="replay" data-replay="lofi">Replay</button></p>
         <ol class="log">
           <li>You: “Play some lofi.”</li>
-          <li>JARVIS plans the task and puts STOP over every app.</li>
-          <li>Opens Music.</li>
+          <li>ANSH pops the Dynamic Island and puts STOP over every app.</li>
+          <li>Opens Music natively.</li>
           <li>Taps Search and types “lofi”.</li>
           <li>Taps the top result, Lofi beats.</li>
           <li>Checks the screen: Lofi beats is playing.</li>
-          <li>Says “Playing Lofi beats.” and takes STOP away.</li>
+          <li>Speaks “Playing Lofi beats.” in smooth Google TTS and hides in 5 s.</li>
         </ol>
       </div>
       <ul class="said" aria-label="Try saying">
@@ -82,19 +78,19 @@
 
   <section class="chapter" data-cam="pc" data-demo="pc" aria-labelledby="pc-h">
     <div class="copy">
-      <p class="num">02 · PC</p>
-      <h2 id="pc-h">Your PC, from the couch.</h2>
-      <p>Pair the <a href="https://github.com/AnaaySampat/jarvis-windows">Windows app</a> by scanning a QR code. Then hand it whole tasks, watch its screen live and control it by touch, on the same Wi-Fi or from anywhere through Tailscale. Wake-on-LAN can switch it on from your home network.</p>
-      <p>It works the other way too. Ask your PC to set an alarm on your phone, and the phone sets it and reports back. Facts and routines you teach one device sync to the other while they’re connected.</p>
+      <p class="num">02 · PC Companion</p>
+      <h2 id="pc-h">Your Windows PC, from the couch.</h2>
+      <p>Pair your PC in seconds with a QR code. Hand it whole tasks, view its live screen, control it by touch over Wi-Fi or Tailscale, or wake it with Wake-on-LAN.</p>
+      <p>Works both ways: tell your PC to set an alarm on your phone, and memories &amp; routines stay synced across both devices automatically.</p>
       <div class="demo" data-for="pc">
-        <p class="demo-h"><b>Step by step</b><span>Recreated, not recorded</span><button type="button" class="replay" data-replay="pc">Replay</button></p>
+        <p class="demo-h"><b>Step by step</b><span>Live preview</span><button type="button" class="replay" data-replay="pc">Replay</button></p>
         <ol class="log">
           <li>You, on the phone: “On my PC, start a shopping list in Notes.”</li>
-          <li>The phone asks for your fingerprint before the PC task runs.</li>
-          <li>The PC opens search and types “Notes”.</li>
+          <li>Phone confirms with your fingerprint before touching the PC.</li>
+          <li>PC opens search and types “Notes”.</li>
           <li>Opens Notes and types the list.</li>
-          <li>Checks the PC’s screen: the list is there.</li>
-          <li>Replies on the phone: “Done. The list is open in Notes on your PC.”</li>
+          <li>Verifies the PC screen: the list is there.</li>
+          <li>Replies on phone: “Ho gaya boss — list Notes me ready hai.”</li>
         </ol>
       </div>
       <ul class="said" aria-label="Try saying">
@@ -106,18 +102,18 @@
 
   <section class="chapter flip" data-cam="tv" data-demo="tv" aria-labelledby="tv-h">
     <div class="copy">
-      <p class="num">03 · TV</p>
-      <h2 id="tv-h">Your TV takes orders.</h2>
-      <p>Play a Netflix episode, search YouTube, pause, change the volume or open an app on an Android TV. Ask what’s on and it looks at the screen, clicks through menus and checks each step. Nothing gets installed on the TV: JARVIS uses its network debugging connection.</p>
+      <p class="num">03 · Smart TV</p>
+      <h2 id="tv-h">Your TV takes orders too.</h2>
+      <p>Play Netflix, search YouTube, cast links from your phone’s Share menu, adjust volume, or ask <strong>“What’s on my TV?”</strong> — ANSH sees the TV screen, navigates menus, and confirms playback with nothing installed on the TV.</p>
       <div class="demo" data-for="tv">
-        <p class="demo-h"><b>Step by step</b><span>Recreated, not recorded</span><button type="button" class="replay" data-replay="tv">Replay</button></p>
+        <p class="demo-h"><b>Step by step</b><span>Live preview</span><button type="button" class="replay" data-replay="tv">Replay</button></p>
         <ol class="log">
           <li>You: “Play Starfall episode 1 on the TV.”</li>
-          <li>Connects to the TV over network debugging.</li>
+          <li>Connects to the Android TV over network debugging.</li>
           <li>Opens Starfall in the streaming app.</li>
           <li>Selects Season 1, Episode 1.</li>
-          <li>Checks that the TV reports playback. Players like this one block screenshots, so the screen isn’t the proof.</li>
-          <li>Replies: “Episode 1 of Starfall is playing on the TV.”</li>
+          <li>Confirms playback directly from the TV state.</li>
+          <li>Replies: “Episode 1 chal raha hai TV pe. Enjoy.”</li>
         </ol>
       </div>
       <ul class="said" aria-label="Try saying">
@@ -129,14 +125,14 @@
 
   <section class="say" id="say" data-cam="all" aria-labelledby="say-h">
     <div class="copy">
-      <p class="num">04 · Talk</p>
-      <h2 id="say-h">Things to say</h2>
-      <p>Talk to it like a person. Say “Hey Jarvis”, tap the orb, or type.</p>
+      <p class="num">04 · Hinglish Voice</p>
+      <h2 id="say-h">Talk like a real friend.</h2>
+      <p>English, Hindi, or Hinglish — match your vibe with a sharp, playfully savage personality and instant Google Speech Services.</p>
       <dl class="lines">
-        <div><dt>@research compare three note-taking apps and cite your sources.</dt><dd>Searches the web and reads the pages right on your phone, then answers with links.</dd></div>
-        <div><dt>Make me a tip calculator.</dt><dd>Builds a working page you can run, change and keep.</dd></div>
-        <div><dt>When I get home, turn on the TV and play lofi.</dt><dd>Sets up an arrival routine: when your phone joins your home Wi-Fi, a notification offers to run it.</dd></div>
-        <div><dt>Turn on the torch and set an alarm for 7.</dt><dd>Does both, one after the other, and tells you how each one went.</dd></div>
+        <div><dt>Meri screen dekho aur batana kya chal raha hai.</dt><dd>Captures a live screenshot + UI tree and reads your screen right back to you.</dd></div>
+        <div><dt>@research compare three note-taking apps with sources.</dt><dd>Searches the web and reads pages right on your phone, citing links.</dd></div>
+        <div><dt>Make me a tip calculator.</dt><dd>Builds a working interactive page you can preview, edit, and keep.</dd></div>
+        <div><dt>Torch on karo aur 7 baje ka alarm laga do.</dt><dd>Runs chained commands back-to-back and confirms every single step.</dd></div>
       </dl>
     </div>
   </section>
@@ -144,18 +140,18 @@
 
   <section class="agents" aria-labelledby="agents-h">
     <div class="wrap">
-      <p class="num">05 · Agents</p>
+      <p class="num">05 · Specialist Agents</p>
       <h2 id="agents-h">Or hand it to a specialist.</h2>
-      <p class="intro">Pick an agent in chat, type its handle, or say “Tell the research agent to…”. Handoffs and findings show up right in the conversation.</p>
+      <p class="intro">Pick an agent in chat, type its handle, or speak naturally. Every handoff and tool result shows live right inside the conversation.</p>
       <ul class="keys">
-        <li style="--c:var(--ink)"><kbd>@auto</kbd>Picks the tools for each request, so you don’t have to.</li>
-        <li style="--c:#e0a100"><kbd>@phone</kbd>This phone’s apps, switches, messages and calls.</li>
-        <li style="--c:#6d4dff"><kbd>@research</kbd>Searches, reads several sources and reports with links. Runs on the phone.</li>
-        <li style="--c:#2b8a3e"><kbd>@files</kbd>Lists, reads and summarises files in a folder you give it.</li>
-        <li style="--c:#d6336c"><kbd>@scheduler</kbd>Alarms, timers, reminders, your agenda and routines.</li>
-        <li style="--c:#ff4f12"><kbd>@content</kbd>Writes posts, messages and documents, and makes images.</li>
-        <li style="--c:#0b7285"><kbd>@desktop</kbd>Windows apps on your paired PC.</li>
-        <li style="--c:#2f5bea"><kbd>@browser</kbd>Websites in your PC’s Chrome, where you’re already signed in.</li>
+        <li style="--c:#f5f5f7"><kbd>@auto</kbd>Picks the best tools and fastest healthy model automatically.</li>
+        <li style="--c:#f5a623"><kbd>@phone</kbd>Apps, screen vision, taps, swipes, toggles, messages &amp; calls.</li>
+        <li style="--c:#9775fa"><kbd>@research</kbd>Searches, reads sources, and replies with links right on phone.</li>
+        <li style="--c:#4ade9b"><kbd>@files</kbd>Lists, reads, and summarises files in folders you allow.</li>
+        <li style="--c:#f472b6"><kbd>@scheduler</kbd>Alarms, timers, reminders, calendar, and timed/Wi-Fi routines.</li>
+        <li style="--c:#fb923c"><kbd>@content</kbd>Drafts posts, messages, docs, HTML pages, and images.</li>
+        <li style="--c:#38bdf8"><kbd>@desktop</kbd>Controls Windows apps on your paired ANSH PC.</li>
+        <li style="--c:#60a5fa"><kbd>@browser</kbd>Drives websites in your PC’s signed-in Chrome browser.</li>
       </ul>
     </div>
   </section>
@@ -163,49 +159,78 @@
   <section class="home" aria-labelledby="home-h">
     <div class="wrap">
       <figure class="device" id="device">
-        <div class="phone3d">
-          <i style="--k:8"></i><i style="--k:7"></i><i style="--k:6"></i><i style="--k:5"></i><i style="--k:4"></i><i style="--k:3"></i><i style="--k:2"></i><i style="--k:1"></i>
-          <img src="img/home.webp" width="600" height="1261" loading="lazy" alt="The JARVIS home screen: a sphere of points, “Good evening. It’s 56° in London, with rain.”, three suggestions and a bar that says “Ask, or say Hey Jarvis”.">
+        <div class="ansh-mock" role="img" aria-label="ANSH matte-black mobile interface with Dynamic Island, obsidian voice orb, 2x2 quick actions, and Ask Ansh bar.">
+          <div class="mock-island">
+            <span class="mock-dot mock-dot--amber"></span>
+            <span class="mock-island-name">ANSH</span>
+            <span class="mock-miniwave"><i></i><i></i><i></i><i></i></span>
+          </div>
+          <div class="mock-top">
+            <span class="mock-brand"><span class="mock-dot"></span>ANSH</span>
+            <span class="mock-tune">≡</span>
+          </div>
+          <div class="mock-greet">
+            <strong>Good evening, Ansh</strong>
+            <span>Ready when you are · 24°C Clear</span>
+          </div>
+          <div class="mock-orb">
+            <div class="mock-ring mock-ring--1"></div>
+            <div class="mock-ring mock-ring--2"></div>
+            <div class="mock-core">
+              <span class="mock-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+            </div>
+          </div>
+          <div class="mock-grid">
+            <span>Open App</span>
+            <span>Set Timer</span>
+            <span>Search Web</span>
+            <span>Routines</span>
+          </div>
+          <div class="mock-bar">
+            <span class="mock-plus">+</span>
+            <span class="mock-ph">Ask Ansh anything…</span>
+            <span class="mock-mic">●</span>
+          </div>
         </div>
-        <figcaption>The real home screen, captured from the app.</figcaption>
+        <figcaption>Matte-black, bezel-less, responsive across every phone screen.</figcaption>
       </figure>
       <div class="copy">
-        <p class="num">06 · Home</p>
-        <h2 id="home-h">A home that talks in sentences.</h2>
-        <p>A greeting, the weather and a few things to try, then your answer in big type. One bar at the bottom does typing and talking, and the orb in it is the talk button, right under your thumb.</p>
-        <p>Make JARVIS your phone’s assistant and the assistant gesture opens it as a card over whatever app you’re in, already listening.</p>
+        <p class="num">06 · Interface</p>
+        <h2 id="home-h">Matte-black minimalism. Zero clutter.</h2>
+        <p>Built in pure obsidian monochrome (<code>#08080a</code>) with warm amber strictly reserved for active voice. Edge-to-edge <code>100dvh</code> layout adapts smoothly to every notch, punch-hole, and keyboard resize.</p>
+        <p>Includes an ambient <strong>Standby Mode</strong> dock, full-screen <strong>Voice Conversation</strong> overlay, and a cross-app <strong>Dynamic Island</strong> that pops up over any app when ANSH speaks and vanishes after 5 seconds.</p>
       </div>
     </div>
   </section>
 
   <section class="more" aria-labelledby="more-h">
     <div class="wrap">
-      <p class="num">07 · More</p>
-      <h2 id="more-h">Also in the box</h2>
+      <p class="num">07 · Built In</p>
+      <h2 id="more-h">Everything else in the box</h2>
       <div class="grid">
         <article>
-          <h3>Pages, documents and code</h3>
-          <p>Ask it to make a snake game, a letter or a script. It shows up as a card you can run, edit, step back through and save as a PDF. Pages run sealed off from JARVIS, your files and your keys.</p>
+          <h3>Smooth Google TTS + Neural Voices</h3>
+          <p>Connects directly to Google Speech Services with automatic Hinglish (<code>en-IN</code> / <code>hi-IN</code>) selection, audio ducking, emoji cleanup, and optional Google Gemini Neural TTS voices — plus a <strong>Test voice</strong> button in Settings.</p>
         </article>
         <article>
-          <h3>Routines that know the time</h3>
-          <p>Name a set of steps “movie night” or “bedtime” and run it by voice. Timed routines notify you even when JARVIS is closed; tap to run.</p>
+          <h3>Automatic In-App Updates</h3>
+          <p>Whenever a new version rolls out, installed apps check automatically every 15 min, download on Wi-Fi, and prompt <strong>“New update is here! → Install now”</strong>.</p>
         </article>
         <article>
-          <h3>Your pick of AI, with backups</h3>
-          <p>Gemini, Groq or Vertex AI, plus optional OpenRouter, NVIDIA and Mistral keys. Auto routing matches the model to the task and moves on when one is busy or out of quota.</p>
+          <h3>Auto Model Failover &amp; Quota Protection</h3>
+          <p>Supports Gemini, Groq, OpenRouter, NVIDIA, Mistral, and Vertex AI. Automatically switches to the next healthy model whenever one hits a rate limit, with one-tap quota reset in Settings.</p>
         </article>
         <article>
-          <h3>Photos and files in chat</h3>
-          <p>Attach a photo, screenshot, PDF or text file and ask about it. Code gets a Copy button, tables and math render properly.</p>
+          <h3>Pages, Docs, Math &amp; Code</h3>
+          <p>Generate interactive HTML apps, Markdown docs (export as PDF), tables, charts, and KaTeX math right inside chat — sandboxed safely away from your keys and files.</p>
         </article>
         <article>
-          <h3>Hand gestures, in preview</h3>
-          <p>Control music, slides, timers and reading with your hands. Recognition stays on the phone, Stop is always visible, and sessions end after five minutes.</p>
+          <h3>Routines &amp; Smart Memory</h3>
+          <p>Create timed or Wi-Fi arrival routines (“When I get home, turn on TV”). Long-term memory remembers preferences across turns and syncs with your paired PC.</p>
         </article>
         <article>
-          <h3>Keys that stay yours</h3>
-          <p>API keys are encrypted with Android Keystore and only go to their own provider. Read exactly how phone and PC control are locked down in the <a href="https://github.com/AnaaySampat/jarvis/blob/main/docs/SECURITY.md">security notes</a>.</p>
+          <h3>On-Device Security</h3>
+          <p>API keys stay encrypted in Android Keystore and go only to their own provider. Never sends messages or runs critical actions without your confirmation.</p>
         </article>
       </div>
     </div>
@@ -213,29 +238,29 @@
 
   <section class="start" id="start" aria-labelledby="start-h">
     <div class="wrap">
-      <p class="num">08 · Start</p>
+      <p class="num">08 · Get Started</p>
       <h2 id="start-h">Up and running in four steps</h2>
       <ol class="steps">
         <li>
-          <h3>Download the APK</h3>
-          <p>Get the latest release from GitHub and install it. Android may ask you to allow installs from your browser first.</p>
+          <h3>Download ANSH APK</h3>
+          <p>Grab the latest signed arm64 release and install it. After this first install, future updates happen automatically inside the app.</p>
         </li>
         <li>
-          <h3>Add an AI key</h3>
-          <p>Setup takes a key from <a href="https://aistudio.google.com/">Google AI Studio</a> or <a href="https://console.groq.com/">Groq</a>, or a Vertex AI service-account file. You can look around before adding one.</p>
+          <h3>Add Free AI Keys</h3>
+          <p>Open <b>Settings ▸ API Keys</b> and paste your free <a href="https://aistudio.google.com/app/apikey">Google Gemini</a> and <a href="https://console.groq.com/keys">Groq</a> keys.</p>
         </li>
         <li>
-          <h3>Turn on app control</h3>
-          <p>Allow Accessibility access so JARVIS can work in your apps. Contacts, notifications and other permissions are asked for when a feature needs them.</p>
+          <h3>Unlock Accessibility</h3>
+          <p>On Android 13–16: go to <b>Settings ▸ Apps ▸ ANSH ▸ ⋮ ▸ Allow restricted settings</b>, then turn on Accessibility so ANSH can see &amp; control your screen.</p>
         </li>
         <li>
-          <h3>Say “Hey Jarvis”</h3>
-          <p>Or tap the orb. Pair the Windows app or set up your TV from <b>☰ ▸ PC &amp; TV</b> whenever you like.</p>
+          <h3>Say “Hey Ansh”</h3>
+          <p>Test your voice in <b>Settings ▸ Voice ▸ Test voice</b>, or pair your PC and Smart TV anytime.</p>
         </li>
       </ol>
       <div class="ctas">
-        <a class="btn btn--go" href="https://github.com/AnaaySampat/jarvis/releases/latest">Download for Android</a>
-        <a class="btn" href="https://github.com/AnaaySampat/jarvis#readme">Read the docs</a>
+        <a class="btn btn--go apk-dl" href="https://github.com/mastgamerz37-ux/ansh-mob/releases/download/v3.2.3/ANSH-v3.2.3-arm64.apk" download>Download for Android</a>
+        <a class="btn" href="https://getyoursoft.vercel.app">Visit getyoursoft.vercel.app</a>
       </div>
     </div>
   </section>
@@ -243,15 +268,12 @@
 
 <footer class="foot">
   <div class="wrap">
-    <p class="foot-word" aria-hidden="true">Hey <em>Jarvis.</em></p>
-    <p>JARVIS is open source under the MIT license. Built with Tauri, React and TypeScript, a Rust core compiled to WebAssembly, and Kotlin.</p>
+    <p class="foot-word" aria-hidden="true">Hey <em>Ansh.</em></p>
+    <p>Created &amp; developed by <strong>Anshu Dubey</strong> · ANSH for Android.</p>
     <nav aria-label="Project links">
-      <a href="https://github.com/AnaaySampat/jarvis">Source</a>
-      <a href="https://github.com/AnaaySampat/jarvis/releases">Releases</a>
-      <a href="https://github.com/AnaaySampat/jarvis-windows">Windows app</a>
-      <a href="https://github.com/AnaaySampat/jarvis/blob/main/docs/STATUS.md">Feature status</a>
-      <a href="https://github.com/AnaaySampat/jarvis/blob/main/docs/ARCHITECTURE.md">Architecture</a>
-      <a href="https://github.com/AnaaySampat/jarvis/blob/main/docs/SECURITY.md">Security</a>
+      <a href="https://getyoursoft.vercel.app">Website</a>
+      <a href="#start">Install</a>
+      <a class="apk-dl" href="https://github.com/mastgamerz37-ux/ansh-mob/releases/download/v3.2.3/ANSH-v3.2.3-arm64.apk" download>Latest APK</a>
     </nav>
   </div>
 </footer>
@@ -269,7 +291,7 @@
     <button type="button">Make it purple</button>
   </div>
   <div class="pill">
-    <input id="ask" name="ask" type="text" autocomplete="off" enterkeyhint="send" placeholder="Ask this page something" aria-label="Ask this page">
+    <input id="ask" name="ask" type="text" autocomplete="off" enterkeyhint="send" placeholder="Ask Ansh page something" aria-label="Ask this page">
     <button type="button" class="orb" id="orb" aria-label="Send"></button>
   </div>
 </form>

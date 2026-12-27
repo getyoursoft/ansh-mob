@@ -27,6 +27,7 @@ const COLOURS = {
   pink: ["#f06595", "#16140f"],
   blue: ["#1c7ed6", "#fff"],
   cyan: ["#22b8cf", "#16140f"],
+  amber: null,
   orange: null,
   normal: null,
 };
@@ -43,20 +44,20 @@ const SKILLS = [
   [/\bremember\b/, { say: "The app remembers that and syncs it to a paired PC. I forget everything when you close the tab." }],
   [
     new RegExp(`\\b(${Object.keys(COLOURS).join("|")})\\b`),
-    ([, c]) => ({ accent: COLOURS[c], say: COLOURS[c] ? `${c[0].toUpperCase()}${c.slice(1)} it is.` : "Back to orange." }),
+    ([, c]) => ({ accent: COLOURS[c], say: COLOURS[c] ? `${c[0].toUpperCase()}${c.slice(1)} it is.` : "Back to ANSH amber." }),
   ],
   [/\b(tv|television|telly|netflix|youtube)\b/, { play: "tv", say: "Here's what it does with your TV." }],
   [/\b(pc|computer|windows|laptop|desktop|notes|shopping)\b/, { play: "pc", say: "Here's the PC part." }],
   [/\b(download|install|apk|get (it|started)|set ?up)\b/, go("#start-h", "Four steps, and the download button.")],
   [/\b(phone|apps?|android)\b/, { play: "lofi", say: "Here's what it does on your phone." }],
   [/\b(agents?|specialists?|research)\b/, go("#agents-h", "Eight specialists. Pick one in chat or type its handle.")],
-  [/\b(source|github|code|open source|licen[cs]e)\b/, go(".foot", "It's all on GitHub, MIT licensed.")],
+  [/\b(source|code|licen[cs]e)\b/, go(".foot", "Created and developed by Anshu Dubey — visit getyoursoft.vercel.app.")],
   [/\b(help|examples?|what can (you|i)|what (should|do) i say)\b/, go("#say-h", "Try: show me the TV, play some music, or make it purple.")],
   [/\b(top|back|start over|sphere|orb)\b/, { play: "hero", say: "Back to the top." }],
-  [/\b(who|what) are you\b/, { say: "I'm the JARVIS website. The real one lives in an Android app." }],
-  [/^(hi|hello|hey|yo|hiya)?$/, { say: "Hi. I'm only the website, but ask for the phone, the PC or the TV and I'll show you." }],
+  [/\b(who|what) are you\b/, { say: "I'm the ANSH website, created by Anshu Dubey. The real ANSH lives on Android and Windows." }],
+  [/^(hi|hello|hey|yo|hiya)?$/, { say: "Hey boss! I'm just the website — ask for the phone, PC, or TV demo and I'll show you." }],
 ];
-const FALLBACK = { say: "That one's for the app. Here I can show you the phone, PC or TV parts, turn the lights down or change colour." };
+const FALLBACK = { say: "That one's for the ANSH app. Here I can show you the phone, PC or TV demos, turn the lights down, or switch colour." };
 
 const timers = {};
 const later = (key, ms, fn) => {
@@ -119,7 +120,7 @@ function route(said, spoken) {
   const text = said
     .toLowerCase()
     .replace(/[‘’]/g, "'")
-    .replace(/^\W*((hey|ok|okay|hi)\W+)?jarvis\b\W*/, "")
+    .replace(/^\W*((hey|ok|okay|hi)\W+)?ansh\b\W*/, "")
     .replace(/[.!?,\s]+$/, "")
     .trim();
   let a = FALLBACK;
@@ -283,4 +284,27 @@ addEventListener("pointermove", (e) => {
 const ctas = document.querySelector(".hero .ctas");
 if (ctas && "IntersectionObserver" in window) {
   new IntersectionObserver(([e]) => html.classList.toggle("cta-in", e.isIntersecting)).observe(ctas);
+}
+
+// Keep every Download button pointed straight at the newest signed .apk asset so a tap
+// starts downloading immediately instead of opening a release webpage.
+const dlLinks = [...document.querySelectorAll("a.apk-dl")];
+if (dlLinks.length) {
+  fetch("https://api.github.com/repos/mastgamerz37-ux/ansh-mob/releases/latest", {
+    headers: { Accept: "application/vnd.github+json" },
+  })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((rel) => {
+      const apk = rel?.assets?.find(
+        (a) => typeof a?.name === "string" && a.name.endsWith(".apk") && !/unsigned|debug/i.test(a.name),
+      );
+      if (!apk?.browser_download_url) return;
+      for (const a of dlLinks) {
+        a.href = apk.browser_download_url;
+        a.setAttribute("download", apk.name);
+      }
+    })
+    .catch(() => {
+      // Static href already points straight at a signed direct .apk download.
+    });
 }

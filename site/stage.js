@@ -1,7 +1,7 @@
 /* stage.js — the set at the top of the page: a phone, a PC and a TV standing in one room,
    drawn with WebGL (set.js) and screens painted in 2D (screens.js). As you scroll, the
    camera moves to the device a chapter is about, and that device runs a recreated demo of
-   JARVIS doing the job, one step at a time, in step with the log printed beside it. The set
+   ANSH doing the job, one step at a time, in step with the log printed beside it. The set
    is decorative (aria-hidden); the logs tell the same story in text. */
 
 import { createSet } from "./set.js";
@@ -172,8 +172,8 @@ function focusShot(k) {
 /* ---------- light ---------- */
 
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
-const TV_LIGHT = ["#4c6ef5", "#4c6ef5", "#ff8a4c", "#ff8a4c", "#c2477a", "#c2477a"].map(hex);
-const glow = { tv: TV_LIGHT[0].slice(), pc: hex("#ff9f7a"), phone: hex("#46d9ea") };
+const TV_LIGHT = ["#64748b", "#64748b", "#f5a623", "#f5a623", "#cbd5e1", "#cbd5e1"].map(hex);
+const glow = { tv: TV_LIGHT[0].slice(), pc: hex("#d4d8e2"), phone: hex("#f5a623") };
 let litK = 0,
   nightK = 1,
   nightOff = -1e9;

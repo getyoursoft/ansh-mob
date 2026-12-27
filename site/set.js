@@ -22,14 +22,14 @@ export const DEVICES = {
   pc: {
     at: [-470, -50, -1250, 32],
     w: 960, h: 590, rad: 16, depth: 20, edge: 4,
-    shell: "#101113", side: "#9d988e", back: "#c9c4ba",
+    shell: "#0b0c0f", side: "#2c2f36", back: "#16181d",
     screen: [932, 514, 4, -24],
     glow: [1400, 760, 330], shadow: [820, 330],
   },
   phone: {
     at: [0, 30, 0, 0],
     w: 320, h: 668, rad: 50, depth: 12, edge: 5,
-    shell: "#0d0e10", side: "#8a8c92", back: "#2a2b2e",
+    shell: "#0a0b0d", side: "#3d4048", back: "#15161a",
     screen: [300, 648, 40, 0],
     glow: [640, 420, 120], shadow: [360, 140],
   },
@@ -283,22 +283,22 @@ const SH = {
       float dd = length(q);
       float fp = length(fwidth(vP));
       float dots = 1. - smoothstep(2.6 - fp * .5, 3.4 + fp * .5, dd);
-      dots *= (1. - smoothstep(4., 14., fp)) * .42;
+      dots *= (1. - smoothstep(4., 14., fp)) * .30;
       dots *= 1. - clamp((length(vP - vec2(0., -1000.)) / 1500. - .3) / .7, 0., 1.);
       vec4 acc = vec4(uInk * dots, dots);
       for (int i = 0; i < 3; i++) {
         float r = ell(vP, uS[i], uSS[i].xy);
-        float a = (r < .6 ? mix(.42, .12, r / .6) : mix(.12, 0., clamp((r - .6) / .4, 0., 1.))) * uSS[i].z;
-        acc = vec4(vec3(.118, .094, .055) * a, a) + acc * (1. - a);
+        float a = (r < .6 ? mix(.48, .14, r / .6) : mix(.14, 0., clamp((r - .6) / .4, 0., 1.))) * uSS[i].z;
+        acc = vec4(vec3(.015, .016, .022) * a, a) + acc * (1. - a);
       }
       for (int i = 0; i < 3; i++) {
         float r = ell(vP, uL[i], uLS[i].xy);
-        float a = (r < .55 ? mix(.6, .14, r / .55) : mix(.14, 0., clamp((r - .55) / .45, 0., 1.))) * uLS[i].z;
+        float a = (r < .55 ? mix(.46, .10, r / .55) : mix(.10, 0., clamp((r - .55) / .45, 0., 1.))) * uLS[i].z;
         acc = vec4(uLC[i] * a, a) + acc * (1. - a);
       }
       float r = length(vP - uPool.xy) / uPool.z;
-      float a = (r < .5 ? mix(.75, .22, r / .5) : mix(.22, 0., clamp((r - .5) / .5, 0., 1.))) * uPool.w;
-      acc = vec4(vec3(1., .89, .69) * a, a) + acc * (1. - a);
+      float a = (r < .5 ? mix(.68, .18, r / .5) : mix(.18, 0., clamp((r - .5) / .5, 0., 1.))) * uPool.w;
+      acc = vec4(vec3(.96, .72, .30) * a, a) + acc * (1. - a);
       o = acc;
     }`,
   ],
@@ -309,8 +309,10 @@ const SH = {
     uniform float uR, uRot, uScale, uA;
     uniform vec2 uC;
     out float vA;
+    out float vRing;
     void main() {
       vec2 q; float a, s;
+      vRing = aP.w > .5 ? 1. : 0.;
       if (aP.w > .5) {
         float ang = aP.y + (aP.x > 1.5 ? -uRot : uRot) * .7;
         q = vec2(cos(ang), sin(ang) * .96) * aP.x * uR;
@@ -331,8 +333,11 @@ const SH = {
     }`,
     `#version 300 es
     precision highp float;
-    in float vA; out vec4 o;
-    void main() { o = vec4(vec3(.275, .851, .918) * vA, vA); }`,
+    in float vA; in float vRing; out vec4 o;
+    void main() {
+      vec3 col = mix(vec3(.961, .961, .969), vec3(.961, .651, .137), vRing * .85);
+      o = vec4(col * vA, vA);
+    }`,
   ],
 };
 
@@ -489,7 +494,7 @@ export function createSet(canvas) {
     let p = progs.floor;
     gl.useProgram(p.p);
     gl.uniformMatrix4fv(p.u.uVP, false, vp);
-    gl.uniform3f(p.u.uInk, 0.941, 0.914, 0.867);
+    gl.uniform3f(p.u.uInk, 0.92, 0.93, 0.96);
     const L = [],
       LS = [],
       S = [],
@@ -533,9 +538,9 @@ export function createSet(canvas) {
       gl.drawElements(gl.TRIANGLES, mesh.n, gl.UNSIGNED_SHORT, 0);
     };
     for (const [k, dv] of devs) draw(meshes[k], M[k], dv.shell, dv.side, dv.back);
-    const silver = ["#e8e3d9", "#bdb7ac", "#b7b1a5"];
+    const silver = ["#2c2f36", "#1c1e24", "#14161a"];
     draw(meshes.neck, chain(M.pc, T(0, 320, -57)), ...silver);
-    draw(meshes.base, chain(M.pc, T(0, 441, -70), RX(90)), "#ece7dd", "#c9c3b7", "#b7b1a5");
+    draw(meshes.base, chain(M.pc, T(0, 441, -70), RX(90)), "#24272d", "#181a1f", "#111216");
     draw(meshes.chin, chain(M.pc, T(0, 592 / 2 - 27, 0.6)), "#2a2b2f", "#2a2b2f", "#2a2b2f");
     draw(meshes.leg, chain(M.tv, T(-532, 430, -30), RZ(14)), "#2a2b2e", "#3a3b3f", "#1a1b1d");
     draw(meshes.leg, chain(M.tv, T(532, 430, -30), RZ(-14)), "#2a2b2e", "#3a3b3f", "#1a1b1d");
