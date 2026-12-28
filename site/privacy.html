@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en" class="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Privacy Policy — ANSH for Android</title>
+<meta name="description" content="Privacy Policy for ANSH by Anshu Dubey: Google OAuth 2.0 sign-in, Android Keystore security, microphone, camera, screen sharing, and accessibility permissions.">
+<link rel="canonical" href="https://ansh-ai.page.gd/privacy.html">
+<meta name="theme-color" content="#08080a">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg: #101114;
+    --surface: #1a1c21;
+    --border: #2a2d36;
+    --text: #f5f5f5;
+    --muted: #a7a9b0;
+    --accent: #f5a623;
+    --lavender: #b9a7ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  main {
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 36px 20px 64px;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 28px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--text);
+    text-decoration: none;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+  }
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--accent);
+    display: inline-block;
+  }
+  nav a {
+    color: var(--muted);
+    text-decoration: none;
+    margin-left: 16px;
+    font-size: 0.92rem;
+  }
+  nav a:hover { color: var(--text); }
+  h1 {
+    font-size: clamp(1.8rem, 4vw, 2.3rem);
+    margin: 0 0 8px;
+    letter-spacing: -0.02em;
+  }
+  .updated {
+    color: var(--muted);
+    font-size: 0.9rem;
+    margin-bottom: 24px;
+  }
+  section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 20px 22px;
+    margin-bottom: 16px;
+  }
+  h2 {
+    font-size: 1.12rem;
+    margin: 0 0 10px;
+    color: var(--accent);
+  }
+  p, li { color: #e2e3e8; font-size: 0.96rem; margin: 0 0 10px; }
+  ul { padding-left: 20px; margin: 6px 0 0; }
+  a { color: var(--lavender); }
+  footer {
+    margin-top: 28px;
+    color: var(--muted);
+    font-size: 0.86rem;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a class="brand" href="/"><span class="dot"></span>ANSH</a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/privacy.html">Privacy</a>
+      <a href="/terms.html">Terms</a>
+    </nav>
+  </header>
+
+  <h1>Privacy Policy</h1>
+  <p class="updated">Last updated: December 28, 2026 &middot; App: ANSH (<code>com.ansh.ai</code>) &middot; Developer: Anshu Dubey</p>
+
+  <section>
+    <h2>1. Overview</h2>
+    <p>ANSH is a personal AI voice assistant for Android built by Anshu Dubey (Barnahal, Mainpuri, Uttar Pradesh, India). We design ANSH to process as much as possible directly on your device and to explain every permission clearly before use.</p>
+  </section>
+
+  <section>
+    <h2>2. Google OAuth 2.0 Sign-In Data</h2>
+    <p>When you choose <strong>Continue with Google</strong>, ANSH uses Android's official Credential Manager and verifies your Google ID token on our HTTPS backend. We store only the minimum account data required to manage your session:</p>
+    <ul>
+      <li>Google's stable account identifier (<code>sub</code>)</li>
+      <li>Display name and verified email address returned by Google</li>
+      <li>Hashed session refresh tokens (never stored in plaintext), device label, session timestamps, and basic security audit events (login, refresh, logout)</li>
+    </ul>
+    <p>ANSH never requests your Google password, never stores Google client secrets inside the app, and never sells or shares your account data with advertisers. ANSH's use of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.</p>
+  </section>
+
+  <section>
+    <h2>3. API Keys &amp; Local Storage</h2>
+    <p>If you enter your own AI provider API keys (such as Google Gemini, Groq, OpenRouter, Mistral, NVIDIA, or Tavily), they are encrypted locally on your device using Android Keystore (AES-256-GCM) and sent directly over HTTPS to the provider you configured. They are never uploaded to ANSH's authentication database.</p>
+    <p>Your chat history, saved memories, artifacts, theme preferences, and language settings are stored locally on your device.</p>
+  </section>
+
+  <section>
+    <h2>4. Microphone, Camera, Screen Sharing &amp; Accessibility</h2>
+    <ul>
+      <li><strong>Microphone &amp; Voice:</strong> Used only when you actively trigger listening or enable the optional foreground wake-word service (which displays a persistent OS notification and can be stopped anytime).</li>
+      <li><strong>Camera (CameraX):</strong> Activated only when you open the Camera Vision screen. Frames are processed in memory only when you tap Capture and are never saved to disk automatically.</li>
+      <li><strong>Screen Sharing (MediaProjection):</strong> Starts only after Android's explicit system consent prompt, displays a persistent notification with a <strong>Stop Sharing</strong> action, and analyzes frames only when requested.</li>
+      <li><strong>Accessibility Service:</strong> Optional and user-enabled to help read accessible UI elements and assist with requested device actions. Password input fields are excluded from summaries.</li>
+      <li><strong>Biometrics:</strong> Uses Android's official <code>BiometricPrompt</code> API only. ANSH never accesses or stores raw fingerprint images or biometric templates.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>5. Session Control, Revocation &amp; Data Deletion</h2>
+    <p>You can sign out of the current device or use <strong>Sign out from all devices</strong> inside ANSH Settings &rarr; Account to immediately revoke active sessions. You can also revoke ANSH's access anytime from your Google Account security settings (Third-party apps &amp; services). To request deletion of your ANSH account record, contact the developer using the support email shown on ANSH's Google OAuth consent screen.</p>
+  </section>
+
+  <section>
+    <h2>6. Security &amp; Updates</h2>
+    <p>All authentication requests use HTTPS in production builds, rotating refresh tokens with reuse detection, server-side revocation, and Android Keystore session encryption. This policy may be updated as ANSH evolves; the latest version will always remain available at <a href="https://ansh-ai.page.gd/privacy.html">https://ansh-ai.page.gd/privacy.html</a>.</p>
+  </section>
+
+  <section>
+    <h2>7. Contact</h2>
+    <p>Developer: <strong>Anshu Dubey</strong><br>Location: Barnahal, Mainpuri, Uttar Pradesh, India<br>Website: <a href="https://ansh-ai.page.gd/">https://ansh-ai.page.gd/</a></p>
+  </section>
+
+  <footer>&copy; 2026 ANSH by Anshu Dubey.</footer>
+</main>
+</body>
+</html>
