@@ -28,10 +28,13 @@ let gsiInitialized = false;
 let lastGsiWidth = 0;
 
 function getGsiButtonWidth() {
-  const measured = gsiSlot?.getBoundingClientRect?.().width || 0;
-  const fallback = Math.max(200, (window.innerWidth || 360) - 76);
-  const available = measured > 40 ? measured : fallback;
-  return Math.max(200, Math.min(300, Math.floor(available - 4)));
+  const card = gsiSlot?.closest?.(".auth-card");
+  const cardWidth = card?.clientWidth || window.innerWidth || 360;
+  const style = card ? getComputedStyle(card) : null;
+  const pad = style
+    ? (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0)
+    : 48;
+  return Math.round(Math.max(200, Math.min(280, cardWidth - pad)));
 }
 
 function renderGsiButton() {
@@ -140,6 +143,7 @@ function initGoogleButton() {
     window.google.accounts.id.initialize({
       client_id: GOOGLE_WEB_CLIENT_ID,
       callback: handleGoogleCredential,
+      ux_mode: "popup",
       auto_select: false,
       cancel_on_tap_outside: true,
     });
