@@ -114,7 +114,25 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- Fully native Jetpack Compose + Material 3 UI host (coexists with MainActivity
+             until Phase 3 TS brain port completes). Accessible via launcher shortcut and
+             native notification intents. -->
+        <activity
+            android:name=".NativeMainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Ansh.Native"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Native notification actions (RemoteInput inline reply, Done, Dismiss, Cancel). -->
+        <receiver
+            android:name=".notifications.NotificationActions"
+            android:exported="false" />
 
         <provider
           android:name="androidx.core.content.FileProvider"

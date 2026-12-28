@@ -1,0 +1,414 @@
+package com.ansh.ai.viewmodel
+
+import android.app.Activity
+import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.ansh.ai.data.models.AnshThemeMode
+import com.ansh.ai.data.models.AnshUiState
+import com.ansh.ai.data.models.ArtifactItem
+import com.ansh.ai.data.models.ChatMessage
+import com.ansh.ai.data.models.MemoryEntry
+import com.ansh.ai.data.models.MessageRole
+import com.ansh.ai.data.models.SpeechLanguage
+import com.ansh.ai.data.models.VoiceSnapshot
+import com.ansh.ai.data.models.VoiceState
+import com.ansh.ai.data.preferences.AnshPreferences
+import com.ansh.ai.data.repository.ChatRepository
+import com.ansh.ai.data.repository.DeviceStatusRepository
+import com.ansh.ai.data.repository.ScheduleRepository
+import com.ansh.ai.data.repository.SecretKeyRepository
+import com.ansh.ai.integration.RustBridge
+import com.ansh.ai.notifications.AnshNotificationManager
+import com.ansh.ai.platform.VoiceEngine
+import com.jarvis.phone.AnshNativeFacade
+import java.util.UUID
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+class AnshViewModel(application: Application) : AndroidViewModel(application) {
+    private val appCtx = application.applicationContext
+    private val prefs = AnshPreferences(appCtx)
+    private val secretRepo = SecretKeyRepository(appCtx)
+    private val statusRepo = DeviceStatusRepository(appCtx)
+    private val scheduleRepo = ScheduleRepository(appCtx)
+    private val chatRepo = ChatRepository(appCtx, prefs)
+
+    private val _uiState = MutableStateFlow(AnshUiState())
+    val uiState: StateFlow<AnshUiState> = _uiState.asStateFlow()
+
+    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val events: SharedFlow<String> = _events.asSharedFlow()
+
+    private val voiceEngine = VoiceEngine(appCtx) { transcript ->
+        sendMessage(transcript, fromVoice = true)
+    }
+    val voiceState: StateFlow<VoiceSnapshot> = voiceEngine.snapshot
+
+    init {
+        AnshNotificationManager.initialize(appCtx)
+        loadInitialState()
+        viewModelScope.launch {
+            var wasActive = false
+            voiceEngine.snapshot.collect { snap ->
+                val active = snap.state == VoiceState.LISTENING ||
+                    snap.state == VoiceState.PROCESSING ||
+                    snap.state == VoiceState.SPEAKING
+                val preview = _uiState.value.dynamicIslandPreview
+                if (active || preview) {
+                    AnshNativeFacade.updateDynamicIsland(
+                        context = appCtx,
+                        visible = true,
+                        active = active,
+                        expanded = snap.state == VoiceState.SPEAKING || snap.partialTranscript.isNotBlank() || preview,
+                        status = snap.state.name.lowercase(),
+                        title = "ANSH · ${snap.state.label}",
+                        body = when (snap.state) {
+                            VoiceState.LISTENING -> snap.partialTranscript.ifBlank { "Listening..." }
+                            VoiceState.SPEAKING -> snap.lastSpokenReply
+                            VoiceState.PROCESSING -> "Thinking..."
+                            else -> "Dynamic Island active"
+                        },
+                    )
+                } else if (wasActive) {
+                    // Trigger the native overlay's 5 s post-reply auto-hide cleanly.
+                    val hasReply = snap.lastSpokenReply.isNotBlank()
+                    AnshNativeFacade.updateDynamicIsland(
+                        context = appCtx,
+                        visible = hasReply,
+                        active = false,
+                        expanded = hasReply,
+                        status = "idle",
+                        title = "ANSH",
+                        body = snap.lastSpokenReply,
+                    )
+                }
+                wasActive = active
+            }
+        }
+    }
+
+    private fun loadInitialState() {
+        val (battery, charging) = statusRepo.readBattery()
+        _uiState.value = AnshUiState(
+            themeMode = prefs.themeMode,
+            dynamicColor = prefs.dynamicColor,
+            userName = prefs.userName,
+            speechLanguage = prefs.speechLanguage,
+            speakReplies = prefs.speakReplies,
+            notificationsEnabled = prefs.notificationsEnabled,
+            messages = prefs.loadMessages(),
+            memories = prefs.loadMemories(),
+            routines = scheduleRepo.loadRoutines(),
+            reminders = scheduleRepo.loadReminders(),
+            artifacts = prefs.loadArtifacts(),
+            providers = secretRepo.loadStatuses(),
+            permissions = statusRepo.readPermissions(),
+            update = statusRepo.readUpdateSnapshot(),
+            rustAvailable = RustBridge.isAvailable(),
+            rustLastMicros = RustBridge.lastCallMicros(),
+            batteryPercent = battery,
+            isCharging = charging,
+        )
+    }
+
+    fun refreshSystemState(activity: Activity? = null) {
+        val (battery, charging) = statusRepo.readBattery()
+        _uiState.update {
+            it.copy(
+                permissions = statusRepo.readPermissions(),
+                providers = secretRepo.loadStatuses(),
+                routines = scheduleRepo.loadRoutines(),
+                reminders = scheduleRepo.loadReminders(),
+                update = statusRepo.readUpdateSnapshot(activity),
+                rustAvailable = RustBridge.isAvailable(),
+                rustLastMicros = RustBridge.lastCallMicros(),
+                batteryPercent = battery,
+                isCharging = charging,
+            )
+        }
+    }
+
+    fun setThemeMode(mode: AnshThemeMode) {
+        prefs.themeMode = mode
+        _uiState.update { it.copy(themeMode = mode) }
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        prefs.dynamicColor = enabled
+        _uiState.update { it.copy(dynamicColor = enabled) }
+    }
+
+    fun setSpeechLanguage(language: SpeechLanguage) {
+        prefs.speechLanguage = language
+        _uiState.update { it.copy(speechLanguage = language) }
+    }
+
+    fun setSpeakReplies(enabled: Boolean) {
+        prefs.speakReplies = enabled
+        _uiState.update { it.copy(speakReplies = enabled) }
+    }
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        prefs.notificationsEnabled = enabled
+        _uiState.update { it.copy(notificationsEnabled = enabled) }
+    }
+
+    fun setUserName(name: String) {
+        prefs.userName = name
+        _uiState.update { it.copy(userName = prefs.userName) }
+    }
+
+    fun toggleVoiceListening() {
+        val current = voiceState.value.state
+        if (current == VoiceState.LISTENING || current == VoiceState.SPEAKING) {
+            voiceEngine.interrupt()
+        } else {
+            voiceEngine.startListening(_uiState.value.speechLanguage)
+        }
+    }
+
+    fun interruptVoice() {
+        voiceEngine.interrupt()
+    }
+
+    fun toggleMute() {
+        val isMuted = voiceState.value.state == VoiceState.MUTED
+        voiceEngine.setMuted(!isMuted)
+    }
+
+    fun testVoice() {
+        val lang = _uiState.value.speechLanguage
+        val sample = when (lang) {
+            SpeechLanguage.HINDI -> "नमस्ते, मैं अंश हूँ। आपकी आवाज़ और गूगल टीटीएस बिल्कुल सही काम कर रहे हैं।"
+            SpeechLanguage.HINGLISH -> "Hey ${_uiState.value.userName}, main ANSH hoon. Google TTS ready hai — bolo kya scene hai?"
+            SpeechLanguage.ENGLISH_IN, SpeechLanguage.ENGLISH_US -> "Hey ${_uiState.value.userName}, ANSH is ready with Google Speech Services."
+        }
+        voiceEngine.speak(sample, lang)
+    }
+
+    fun sendMessage(text: String, fromVoice: Boolean = false) {
+        val cleaned = text.trim()
+        if (cleaned.isEmpty() || _uiState.value.isSendingChat) return
+
+        val userMsg = ChatMessage(
+            id = UUID.randomUUID().toString(),
+            role = MessageRole.USER,
+            content = cleaned,
+            timestampMs = System.currentTimeMillis(),
+        )
+        val historySnapshot = _uiState.value.messages
+        val memoriesSnapshot = _uiState.value.memories
+        val updatedMessages = historySnapshot + userMsg
+        prefs.saveMessages(updatedMessages)
+        _uiState.update { it.copy(messages = updatedMessages, isSendingChat = true) }
+        if (fromVoice) voiceEngine.setProcessing()
+
+        viewModelScope.launch {
+            val reply = chatRepo.sendMessage(
+                userText = cleaned,
+                historyOverride = historySnapshot,
+                memoriesOverride = memoriesSnapshot,
+            )
+            val allMessages = _uiState.value.messages + reply
+            prefs.saveMessages(allMessages)
+            _uiState.update { it.copy(messages = allMessages, isSendingChat = false) }
+            if (fromVoice || _uiState.value.speakReplies) {
+                if (!reply.isError) {
+                    voiceEngine.speak(reply.content, _uiState.value.speechLanguage)
+                } else if (fromVoice) {
+                    voiceEngine.setError(reply.content)
+                }
+            } else if (fromVoice) {
+                voiceEngine.setIdle()
+            }
+            if (_uiState.value.notificationsEnabled && !fromVoice && !reply.isError) {
+                AnshNotificationManager.postAssistantReply(
+                    context = appCtx,
+                    title = if (reply.providerLabel.isNotBlank()) "ANSH · ${reply.providerLabel}" else "ANSH",
+                    message = reply.content,
+                )
+            }
+        }
+    }
+
+    fun clearChatHistory() {
+        prefs.saveMessages(emptyList())
+        _uiState.update { it.copy(messages = emptyList()) }
+        _events.tryEmit("Conversation history cleared.")
+    }
+
+    fun saveApiKey(secretName: String, value: String) {
+        val ok = secretRepo.save(secretName, value)
+        _uiState.update { it.copy(providers = secretRepo.loadStatuses()) }
+        _events.tryEmit(if (ok) "Key saved securely in Android Keystore." else "Key could not be saved.")
+    }
+
+    fun deleteApiKey(secretName: String) {
+        val ok = secretRepo.delete(secretName)
+        _uiState.update { it.copy(providers = secretRepo.loadStatuses()) }
+        _events.tryEmit(if (ok) "Key removed from Keystore." else "Key removal failed.")
+    }
+
+    fun addMemory(category: String, content: String) {
+        val clean = content.trim()
+        if (clean.isEmpty()) return
+        val entry = MemoryEntry(
+            id = UUID.randomUUID().toString(),
+            category = category.trim().ifEmpty { "General" },
+            content = clean,
+            updatedAtMs = System.currentTimeMillis(),
+        )
+        val next = listOf(entry) + _uiState.value.memories
+        prefs.saveMemories(next)
+        _uiState.update { it.copy(memories = next) }
+        _events.tryEmit("Saved to memory.")
+    }
+
+    fun deleteMemory(id: String) {
+        val next = _uiState.value.memories.filterNot { it.id == id }
+        prefs.saveMemories(next)
+        _uiState.update { it.copy(memories = next) }
+    }
+
+    fun saveArtifact(title: String, language: String, content: String) {
+        if (content.isBlank()) return
+        val item = ArtifactItem(
+            id = UUID.randomUUID().toString(),
+            title = title.trim().ifEmpty { "Saved snippet" },
+            language = language.trim().ifEmpty { "text" },
+            content = content,
+            createdAtMs = System.currentTimeMillis(),
+        )
+        val next = listOf(item) + _uiState.value.artifacts
+        prefs.saveArtifacts(next)
+        _uiState.update { it.copy(artifacts = next) }
+        _events.tryEmit("Saved to Artifacts.")
+    }
+
+    fun deleteArtifact(id: String) {
+        val next = _uiState.value.artifacts.filterNot { it.id == id }
+        prefs.saveArtifacts(next)
+        _uiState.update { it.copy(artifacts = next) }
+    }
+
+    fun copyText(label: String, text: String) {
+        val cm = appCtx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        _events.tryEmit("Copied to clipboard.")
+    }
+
+    fun shareText(title: String, text: String) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_TEXT, text)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching {
+            appCtx.startActivity(Intent.createChooser(intent, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    fun openQuickTimer(minutes: Int = 15) {
+        if (!scheduleRepo.openSetTimer(minutes)) {
+            _events.tryEmit("No Clock app available for timers.")
+        }
+    }
+
+    fun openClockAlarms() {
+        if (!scheduleRepo.openAlarms()) {
+            _events.tryEmit("No Clock app available.")
+        }
+    }
+
+    fun checkUpdates(activity: Activity?) {
+        viewModelScope.launch {
+            _events.tryEmit("Checking for signed updates...")
+            val snap = statusRepo.checkForUpdates(activity)
+            _uiState.update { it.copy(update = snap) }
+            val msg = when {
+                !snap.error.isNullOrBlank() -> snap.error
+                !snap.latestVersion.isNullOrBlank() && snap.phase != "up-to-date" -> "Update ${snap.latestVersion} found (${snap.phase})."
+                else -> "You are up to date."
+            }
+            _events.tryEmit(msg)
+        }
+    }
+
+    fun installUpdate(activity: Activity) {
+        val releaseId = _uiState.value.update.releaseId ?: return
+        val snap = statusRepo.installUpdate(activity, releaseId)
+        _uiState.update { it.copy(update = snap) }
+        snap.error?.let { _events.tryEmit(it) }
+    }
+
+    fun toggleDynamicIslandPreview(enabled: Boolean) {
+        _uiState.update { it.copy(dynamicIslandPreview = enabled) }
+        AnshNativeFacade.updateDynamicIsland(
+            context = appCtx,
+            visible = enabled,
+            active = enabled,
+            expanded = enabled,
+            status = if (enabled) "listening" else "idle",
+            title = "ANSH",
+            body = if (enabled) "Cross-app Dynamic Island active" else "",
+        )
+    }
+
+    fun emergencyStop() {
+        voiceEngine.interrupt()
+        AnshNativeFacade.triggerEmergencyStop()
+        AnshNativeFacade.updateDynamicIsland(appCtx, false, false, false, "idle", "", "")
+        _uiState.update { it.copy(dynamicIslandPreview = false) }
+        _events.tryEmit("Emergency STOP signaled.")
+    }
+
+    fun stopWakeWord() {
+        AnshNativeFacade.stopWakeWord(appCtx)
+        refreshSystemState()
+        _events.tryEmit("Wake-word service stopped.")
+    }
+
+    fun openAccessibilitySettings() = AnshNativeFacade.openAccessibilitySettings(appCtx)
+    fun openOverlaySettings() = AnshNativeFacade.openOverlaySettings(appCtx)
+    fun openNotificationListenerSettings() = AnshNativeFacade.openNotificationListenerSettings(appCtx)
+    fun openAppDetailsSettings() = AnshNativeFacade.openAppDetailsSettings(appCtx)
+
+    fun postSampleReplyNotification() {
+        val ok = AnshNotificationManager.postAssistantReply(
+            context = appCtx,
+            title = "ANSH",
+            message = "Native inline reply ready. Tap Reply to message ANSH directly from the shade.",
+            allowInlineReply = true,
+        )
+        _events.tryEmit(if (ok) "Posted reply notification." else "Grant notification permission first.")
+    }
+
+    fun postSampleProgressNotification() {
+        val ok = AnshNotificationManager.postTaskProgress(
+            context = appCtx,
+            title = "ANSH background sync",
+            detail = "Syncing local diagnostics (65%)",
+            progress = 65,
+            max = 100,
+            indeterminate = false,
+        )
+        _events.tryEmit(if (ok) "Posted progress notification." else "Grant notification permission first.")
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        voiceEngine.release()
+    }
+}

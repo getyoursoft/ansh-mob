@@ -13,7 +13,10 @@ import androidx.lifecycle.LifecycleOwner
  * the WebView that asks for the STOP is paused once JARVIS leaves the front (rule 11).
  */
 internal object AppFront {
-    private const val MAIN = "com.ansh.ai.MainActivity"
+    private val MAIN_ACTIVITIES = setOf(
+        "com.ansh.ai.MainActivity",
+        "com.ansh.ai.NativeMainActivity",
+    )
 
     /** JARVIS's screen is resumed. Main thread. */
     @Volatile var inFront = false
@@ -25,7 +28,7 @@ internal object AppFront {
     private var registered = false
 
     @Synchronized fun initialize(activity: Activity) {
-        if (activity.javaClass.name == MAIN) {
+        if (activity.javaClass.name in MAIN_ACTIVITIES) {
             inFront = (activity as? LifecycleOwner)?.lifecycle?.currentState
                 ?.isAtLeast(Lifecycle.State.RESUMED) ?: activity.hasWindowFocus()
         }
@@ -43,7 +46,7 @@ internal object AppFront {
     }
 
     private fun changed(a: Activity, front: Boolean) {
-        if (a.javaClass.name != MAIN || inFront == front) return
+        if (a.javaClass.name !in MAIN_ACTIVITIES || inFront == front) return
         inFront = front
         runCatching { listener?.invoke(front) }
     }

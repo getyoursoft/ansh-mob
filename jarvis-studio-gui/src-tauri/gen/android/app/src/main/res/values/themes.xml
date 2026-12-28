@@ -1,9 +1,16 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
+    <!-- Base application theme (classic Tauri WebView host). -->
     <style name="Theme.jarvis_studio_gui" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <!-- The app's own dark base colour, so launch isn't a white flash before
-             the WebView paints. -->
-        <item name="android:windowBackground">#04070D</item>
-        <item name="android:windowSplashScreenBackground" tools:targetApi="31">#04070D</item>
+        <item name="android:windowBackground">@color/ansh_bg</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/ansh_bg</item>
+    </style>
+
+    <!-- Native Jetpack Compose Material 3 edge-to-edge host. -->
+    <style name="Theme.Ansh.Native" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/ansh_bg</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/ansh_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="28">shortEdges</item>
     </style>
 </resources>

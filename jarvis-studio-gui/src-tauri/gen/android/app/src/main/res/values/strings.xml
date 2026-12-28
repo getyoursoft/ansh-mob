@@ -1,4 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">ANSH</string>
     <string name="main_activity_title">ANSH</string>
+    <string name="shortcut_native_short">ANSH Native</string>
+    <string name="shortcut_native_long">Open ANSH Native Compose UI</string>
 </resources>
