@@ -86,6 +86,8 @@ jobs:
       - name: Compile a debug APK without touching release installers
         env:
           NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+          ANSH_AUTH_BASE_URL: "https://ansh-auth-backend.vercel.app"
+          ANSH_GOOGLE_WEB_CLIENT_ID: "890791053834-50ak3ac80e1651un5airppvk2qigrosu.apps.googleusercontent.com"
         run: npx tauri android build --debug --apk --target x86_64
       - name: Kotlin regression tests
         working-directory: jarvis-studio-gui/src-tauri/gen/android
