@@ -21,6 +21,7 @@ const userEmailEl = document.getElementById("auth-user-email");
 const modalDownloadBtn = document.getElementById("auth-download-now");
 const logoutBtn = document.getElementById("auth-logout");
 const navAuthBtn = document.getElementById("nav-auth-btn");
+const navLogoutBtn = document.getElementById("nav-logout-btn");
 
 let pendingDownloadAfterSignIn = false;
 let gsiInitialized = false;
@@ -80,6 +81,10 @@ function renderAuthState() {
     navAuthBtn.textContent = signedIn ? (user.displayName?.split(" ")[0] || "Account") : "Sign in";
     navAuthBtn.classList.toggle("is-signed-in", signedIn);
   }
+  if (navLogoutBtn) {
+    navLogoutBtn.hidden = !signedIn;
+  }
+  document.body.classList.toggle("is-signed-in", signedIn);
 }
 
 function openModal(triggerDownloadOnSuccess = false) {
@@ -228,16 +233,28 @@ async function requestAndStartDownload() {
 }
 
 async function signOut() {
-  const { accessToken } = readSession();
-  if (accessToken) {
-    await fetch(`${AUTH_API}/api/v1/auth/logout`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${accessToken}` },
-    }).catch(() => {});
+  if (logoutBtn) logoutBtn.disabled = true;
+  if (navLogoutBtn) navLogoutBtn.disabled = true;
+  try {
+    let { accessToken, refreshToken } = readSession();
+    if (!accessToken && refreshToken) {
+      accessToken = await refreshSessionToken();
+    }
+    if (accessToken) {
+      await fetch(`${AUTH_API}/api/v1/auth/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }).catch(() => {});
+    }
+    clearSession();
+    window.google?.accounts?.id?.disableAutoSelect?.();
+    if (modal && !modal.hidden) {
+      setStatus("Logged out.");
+    }
+  } finally {
+    if (logoutBtn) logoutBtn.disabled = false;
+    if (navLogoutBtn) navLogoutBtn.disabled = false;
   }
-  clearSession();
-  window.google?.accounts?.id?.disableAutoSelect?.();
-  setStatus("Signed out.");
 }
 
 // Intercept every Download APK button/link on the page.
@@ -260,6 +277,7 @@ modal?.addEventListener("click", (e) => {
 });
 modalDownloadBtn?.addEventListener("click", requestAndStartDownload);
 logoutBtn?.addEventListener("click", signOut);
+navLogoutBtn?.addEventListener("click", signOut);
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && modal && !modal.hidden) closeModal();
 });
