@@ -211,7 +211,7 @@ object AnshNativeFacade {
             pm.queryIntentActivities(intent, 0)
                 .mapNotNull { ri ->
                     val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
-                    val label = ri.loadLabel(pm)?.toString()?.trim().orEmpty()
+                    val label = ri.loadLabel(pm).toString().trim()
                     if (label.isEmpty() || pkg == context.packageName) null else label to pkg
                 }
                 .distinctBy { it.second }

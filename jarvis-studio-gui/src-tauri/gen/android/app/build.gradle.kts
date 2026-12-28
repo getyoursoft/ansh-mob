@@ -133,6 +133,9 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
+    // Required on :app compile classpath because CameraX returns Guava ListenableFuture
+    // (MediaPipe in :tauri-plugin-phone switches the standalone listenablefuture artifact to empty).
+    implementation("com.google.guava:guava:33.0.0-android")
     implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
 
     // Official Google OAuth 2.0 via Android Credential Manager (no Firebase, no OTP)
