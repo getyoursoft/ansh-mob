@@ -10,6 +10,8 @@ import android.graphics.Bitmap
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.ansh.ai.data.auth.AuthRepository
+import com.ansh.ai.data.auth.AuthUiState
 import com.ansh.ai.data.models.AnshThemeMode
 import com.ansh.ai.data.models.AnshUiState
 import com.ansh.ai.data.models.ArtifactItem
@@ -57,6 +59,8 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
     private val statusRepo = DeviceStatusRepository(appCtx)
     private val scheduleRepo = ScheduleRepository(appCtx)
     private val chatRepo = ChatRepository(appCtx, prefs)
+    private val authRepo = AuthRepository(appCtx)
+    val authState: StateFlow<AuthUiState> = authRepo.state
 
     private val _uiState = MutableStateFlow(AnshUiState())
     val uiState: StateFlow<AnshUiState> = _uiState.asStateFlow()
@@ -76,6 +80,7 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
     init {
         AnshNotificationManager.initialize(appCtx)
         loadInitialState()
+        viewModelScope.launch { authRepo.restoreSession() }
         viewModelScope.launch {
             var wasActive = false
             voiceEngine.snapshot.collect { snap ->
@@ -361,6 +366,29 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
             onSuccess = { _events.tryEmit("Biometric authentication succeeded.") },
             onFailure = { reason -> _events.tryEmit("Biometric check: $reason") },
         )
+    }
+
+    fun signInWithGoogle(activity: Activity?) {
+        if (activity == null) return
+        viewModelScope.launch { authRepo.signInWithGoogle(activity) }
+    }
+
+    fun restoreAuthSession() {
+        viewModelScope.launch { authRepo.restoreSession() }
+    }
+
+    fun logout(activity: Activity?) {
+        viewModelScope.launch {
+            authRepo.logout(activity)
+            _events.tryEmit("Signed out.")
+        }
+    }
+
+    fun logoutAll(activity: Activity?) {
+        viewModelScope.launch {
+            val msg = authRepo.logoutAll(activity)
+            _events.tryEmit(msg)
+        }
     }
 
     fun analyzeCameraBitmap(bitmap: Bitmap, question: String) {

@@ -1,0 +1,27 @@
+{
+  "name": "ansh-auth-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ANSH Google OAuth 2.0 Serverless Authentication Backend for Vercel + PostgreSQL",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "migrate": "node --experimental-strip-types scripts/migrate.ts",
+    "test": "node --experimental-strip-types --test tests/auth.test.ts"
+  },
+  "dependencies": {
+    "google-auth-library": "^9.15.1",
+    "pg": "^8.13.3",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "@types/pg": "^8.11.11",
+    "@vercel/node": "^5.1.12",
+    "typescript": "^5.7.3"
+  }
+}

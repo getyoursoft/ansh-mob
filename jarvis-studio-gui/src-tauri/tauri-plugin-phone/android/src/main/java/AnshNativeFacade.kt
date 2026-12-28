@@ -227,6 +227,45 @@ object AnshNativeFacade {
         true
     }.getOrDefault(false)
 
+    // ── Isolated Android Keystore store for ANSH Google OAuth 2.0 session tokens ──
+
+    private fun authStore(context: Context): SecureSecretStore = SecureSecretStore(
+        context = context.applicationContext,
+        keyAlias = "ansh.auth.session.v1",
+        preferencesName = "ansh_auth_session_ciphertexts_v1",
+        allowedNames = AUTH_SECRET_NAMES,
+        allowedPattern = null,
+    )
+
+    private val AUTH_SECRET_NAMES = setOf("accessToken", "refreshToken", "userProfileJson")
+
+    fun saveAuthSession(
+        context: Context,
+        accessToken: String,
+        refreshToken: String,
+        userProfileJson: String,
+    ): Boolean = runCatching {
+        val store = authStore(context)
+        store.set("accessToken", accessToken)
+        store.set("refreshToken", refreshToken)
+        store.set("userProfileJson", userProfileJson)
+        true
+    }.getOrDefault(false)
+
+    fun readAuthAccessToken(context: Context): String? =
+        runCatching { authStore(context).get("accessToken") }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    fun readAuthRefreshToken(context: Context): String? =
+        runCatching { authStore(context).get("refreshToken") }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    fun readAuthUserJson(context: Context): String? =
+        runCatching { authStore(context).get("userProfileJson") }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    fun clearAuthSession(context: Context) {
+        val store = authStore(context)
+        AUTH_SECRET_NAMES.forEach { name -> runCatching { store.delete(name) } }
+    }
+
     private fun openSettingsIntent(context: Context, intent: Intent) {
         runCatching {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

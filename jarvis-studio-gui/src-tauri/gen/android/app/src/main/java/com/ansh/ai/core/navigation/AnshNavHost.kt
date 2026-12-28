@@ -28,6 +28,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.ansh.ai.core.components.AnshBottomBar
 import com.ansh.ai.features.artifacts.ArtifactsScreen
+import com.ansh.ai.features.auth.AuthScreen
 import com.ansh.ai.features.automation.AutomationScreen
 import com.ansh.ai.features.camera.CameraAssistantScreen
 import com.ansh.ai.features.chat.ChatScreen
@@ -53,6 +54,7 @@ fun AnshNavHost(
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
+    val authState by viewModel.authState.collectAsStateWithLifecycle()
     val screenShareState by viewModel.screenShareState.collectAsStateWithLifecycle()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
@@ -234,10 +236,22 @@ fun AnshNavHost(
                         onOpenClassic = onOpenClassic,
                     )
                 }
+                composable(AnshDestination.Auth.route) {
+                    AuthScreen(
+                        authState = authState,
+                        onBack = { navController.popBackStack() },
+                        onContinueWithGoogle = { viewModel.signInWithGoogle(activity) },
+                        onRetryRestore = viewModel::restoreAuthSession,
+                        onLogout = { viewModel.logout(activity) },
+                        onLogoutAll = { viewModel.logoutAll(activity) },
+                    )
+                }
                 composable(AnshDestination.Settings.route) {
                     SettingsScreen(
                         uiState = uiState,
+                        authState = authState,
                         onBack = { navController.popBackStack() },
+                        onOpenAccount = { navigateTo(AnshDestination.Auth) },
                         onSetThemeMode = viewModel::setThemeMode,
                         onSetDynamicColor = viewModel::setDynamicColor,
                         onSetLanguage = viewModel::setSpeechLanguage,

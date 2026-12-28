@@ -23,6 +23,16 @@ android {
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+
+        // Supplied at build time via Gradle property or environment variable; never hardcoded.
+        val authBaseUrl = (project.findProperty("ANSH_AUTH_BASE_URL") as? String)
+            ?: System.getenv("ANSH_AUTH_BASE_URL")
+            ?: ""
+        val googleWebClientId = (project.findProperty("ANSH_GOOGLE_WEB_CLIENT_ID") as? String)
+            ?: System.getenv("ANSH_GOOGLE_WEB_CLIENT_ID")
+            ?: ""
+        buildConfigField("String", "ANSH_AUTH_BASE_URL", "\"${authBaseUrl.replace("\"", "")}\"")
+        buildConfigField("String", "ANSH_GOOGLE_WEB_CLIENT_ID", "\"${googleWebClientId.replace("\"", "")}\"")
     }
     // The signing key stays out of the repo and out of synced folders: CI writes
     // keystore.properties into gen/android, a dev machine keeps it in ~/.jarvis-signing.
@@ -124,6 +134,11 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
     implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
+
+    // Official Google OAuth 2.0 via Android Credential Manager (no Firebase, no OTP)
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.4")

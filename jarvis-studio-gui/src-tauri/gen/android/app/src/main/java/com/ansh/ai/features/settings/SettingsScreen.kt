@@ -48,6 +48,8 @@ import com.ansh.ai.core.components.AnshStatusChip
 import com.ansh.ai.core.components.AnshSurfaceCard
 import com.ansh.ai.core.components.AnshTopBar
 import com.ansh.ai.data.models.AnshThemeMode
+import com.ansh.ai.data.auth.AuthStatus
+import com.ansh.ai.data.auth.AuthUiState
 import com.ansh.ai.data.models.AnshUiState
 import com.ansh.ai.data.models.ProviderKeySpec
 import com.ansh.ai.data.models.SpeechLanguage
@@ -56,7 +58,9 @@ import com.ansh.ai.data.models.SttProvider
 @Composable
 fun SettingsScreen(
     uiState: AnshUiState,
+    authState: AuthUiState,
     onBack: () -> Unit,
+    onOpenAccount: () -> Unit,
     onSetThemeMode: (AnshThemeMode) -> Unit,
     onSetDynamicColor: (Boolean) -> Unit,
     onSetLanguage: (SpeechLanguage) -> Unit,
@@ -90,6 +94,42 @@ fun SettingsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item(key = "sec-account") { AnshSectionLabel("Account (Google OAuth 2.0)") }
+            item(key = "account-card") {
+                AnshSurfaceCard(onClick = onOpenAccount) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (authState.status == AuthStatus.SIGNED_IN && authState.user != null) {
+                                    authState.user.displayName
+                                } else {
+                                    "ANSH Account"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                text = if (authState.status == AuthStatus.SIGNED_IN && authState.user?.email != null) {
+                                    authState.user.email
+                                } else {
+                                    "Sign in with Google to sync & manage sessions"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        AnshStatusChip(
+                            label = if (authState.status == AuthStatus.SIGNED_IN) "Signed in" else "Sign in",
+                            active = authState.status == AuthStatus.SIGNED_IN,
+                        )
+                    }
+                }
+            }
+
             item(key = "sec-voice") { AnshSectionLabel("Voice & Language") }
             item(key = "voice-card") {
                 AnshSurfaceCard {
