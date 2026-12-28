@@ -2,10 +2,12 @@ package com.ansh.ai.core.navigation
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Nightlight
 import androidx.compose.material.icons.rounded.Schedule
@@ -26,6 +28,8 @@ sealed class AnshDestination(
     data object Standby : AnshDestination("standby", "Standby", Icons.Rounded.Nightlight)
     data object Artifacts : AnshDestination("artifacts", "Artifacts", Icons.Rounded.Code)
     data object Automation : AnshDestination("automation", "Control", Icons.Rounded.AutoAwesome)
+    data object Camera : AnshDestination("camera", "Camera", Icons.Rounded.CameraAlt)
+    data object Diagnostics : AnshDestination("diagnostics", "Diagnostics", Icons.Rounded.Info)
 
     companion object {
         val bottomNav = listOf(Home, Chat, Voice, Memory, Routines)
@@ -39,6 +43,8 @@ sealed class AnshDestination(
             Standby.route -> Standby
             Artifacts.route -> Artifacts
             Automation.route -> Automation
+            Camera.route -> Camera
+            Diagnostics.route -> Diagnostics
             else -> Home
         }
     }

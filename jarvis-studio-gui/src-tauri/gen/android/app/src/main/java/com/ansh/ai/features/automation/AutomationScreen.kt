@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,23 +33,35 @@ import com.ansh.ai.core.components.AnshStatusChip
 import com.ansh.ai.core.components.AnshSurfaceCard
 import com.ansh.ai.core.components.AnshTopBar
 import com.ansh.ai.data.models.AnshUiState
+import com.ansh.ai.data.models.ScreenShareState
 
 @Composable
 fun AutomationScreen(
     uiState: AnshUiState,
+    screenShareState: ScreenShareState,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onEmergencyStop: () -> Unit,
     onToggleIslandPreview: (Boolean) -> Unit,
+    onRequestScreenShare: () -> Unit,
+    onAnalyzeScreen: () -> Unit,
+    onStopScreenShare: () -> Unit,
+    onOpenCamera: () -> Unit,
+    onReadAccessibleSummary: () -> Unit,
+    onRunTool: (String) -> Unit,
     onStopWakeWord: () -> Unit,
     onOpenAccessibility: () -> Unit,
     onOpenOverlay: () -> Unit,
     onOpenNotificationListener: () -> Unit,
     onOpenClassic: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding(),
+    ) {
         AnshTopBar(
-            title = "Island & Control",
+            title = "Island & Device Control",
             subtitle = if (uiState.rustAvailable) "Rust core active (${uiState.rustLastMicros} µs)" else "Native bridge ready",
             onBack = onBack,
             trailing = {
@@ -75,7 +88,82 @@ fun AutomationScreen(
                 ) {
                     Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Emergency STOP (Voice & Phone Actions)")
+                    Text("Emergency STOP (Voice, Screen & Actions)")
+                }
+            }
+
+            item(key = "screen-share-header") { AnshSectionLabel("Screen sharing & Camera vision") }
+            item(key = "screen-share-card") {
+                AnshSurfaceCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("MediaProjection screen share", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Explicit system consent with persistent Stop notification. Captures a single frame only when you tap Analyze.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        AnshStatusChip(
+                            label = if (screenShareState.isSharing) "Sharing" else "Off",
+                            active = screenShareState.isSharing,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!screenShareState.isSharing) {
+                            Button(onClick = onRequestScreenShare) { Text("Start Sharing") }
+                        } else {
+                            Button(onClick = onAnalyzeScreen) { Text("Analyze Screen") }
+                            OutlinedButton(onClick = onStopScreenShare) { Text("Stop") }
+                        }
+                        OutlinedButton(onClick = onOpenCamera) { Text("Camera") }
+                    }
+                    if (screenShareState.lastSummary.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(screenShareState.lastSummary, style = MaterialTheme.typography.bodySmall)
+                    }
+                    screenShareState.error?.let {
+                        Spacer(Modifier.height(4.dp))
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+
+            item(key = "quick-device-header") { AnshSectionLabel("Verified device actions") }
+            item(key = "quick-device-card") {
+                AnshSurfaceCard {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { onRunTool("flashlight_on") }, modifier = Modifier.weight(1f)) {
+                            Text("Torch On")
+                        }
+                        OutlinedButton(onClick = { onRunTool("flashlight_off") }, modifier = Modifier.weight(1f)) {
+                            Text("Torch Off")
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { onRunTool("media_play_pause") }, modifier = Modifier.weight(1f)) {
+                            Text("Play/Pause")
+                        }
+                        OutlinedButton(onClick = { onRunTool("dnd_on") }, modifier = Modifier.weight(1f)) {
+                            Text("DND (Confirm)")
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { onRunTool("open_wifi_settings") }, modifier = Modifier.weight(1f)) {
+                            Text("Wi-Fi Panel")
+                        }
+                        OutlinedButton(onClick = { onRunTool("lock_screen") }, modifier = Modifier.weight(1f)) {
+                            Text("Lock (Confirm)")
+                        }
+                    }
                 }
             }
 
@@ -104,15 +192,26 @@ fun AutomationScreen(
                 }
             }
 
-            item(key = "services-header") { AnshSectionLabel("Android system integrations") }
+            item(key = "services-header") { AnshSectionLabel("Accessibility & system integrations") }
             item(key = "a11y") {
                 ServiceStatusRow(
                     title = "Accessibility service",
-                    subtitle = "Screen understanding, tap, swipe, and typing.",
+                    subtitle = "Optional user-enabled assistant navigation. Password fields & security screens are never collected.",
                     enabled = uiState.permissions.accessibility,
                     actionLabel = "Open settings",
                     onAction = onOpenAccessibility,
+                    secondaryLabel = if (uiState.permissions.accessibility) "Read screen summary" else null,
+                    onSecondary = if (uiState.permissions.accessibility) onReadAccessibleSummary else null,
                 )
+            }
+            if (uiState.screenSummaryText.isNotBlank()) {
+                item(key = "a11y-summary") {
+                    AnshSurfaceCard {
+                        Text("Accessible screen summary (password fields excluded)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                        Spacer(Modifier.height(4.dp))
+                        Text(uiState.screenSummaryText, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
             item(key = "overlay") {
                 ServiceStatusRow(
@@ -135,27 +234,15 @@ fun AutomationScreen(
             item(key = "wakeword") {
                 ServiceStatusRow(
                     title = "Wake-word foreground service",
-                    subtitle = if (uiState.permissions.wakeWordRunning) "Running (uses bundled wake model)." else "Stopped.",
+                    subtitle = if (uiState.permissions.wakeWordRunning) {
+                        "Running (bundled ONNX matches 'Hey Jarvis' phonemes)."
+                    } else {
+                        "Stopped."
+                    },
                     enabled = uiState.permissions.wakeWordRunning,
                     actionLabel = if (uiState.permissions.wakeWordRunning) "Stop" else "Classic HUD",
                     onAction = if (uiState.permissions.wakeWordRunning) onStopWakeWord else onOpenClassic,
                 )
-            }
-
-            item(key = "classic-note") {
-                AnshSurfaceCard {
-                    Text("Full agent tools in Classic HUD", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Multi-step phone operator, PC Link (ECDSA), Android TV ADB, Cast, and MCP tools remain live in Classic HUD until Phase 3 port completes.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedButton(onClick = onOpenClassic) {
-                        Text("Open Classic HUD")
-                    }
-                }
             }
         }
     }
@@ -168,6 +255,8 @@ private fun ServiceStatusRow(
     enabled: Boolean,
     actionLabel: String,
     onAction: () -> Unit,
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
 ) {
     AnshSurfaceCard {
         Row(
@@ -183,8 +272,11 @@ private fun ServiceStatusRow(
             AnshStatusChip(label = if (enabled) "On" else "Off", active = enabled)
         }
         Spacer(Modifier.height(10.dp))
-        OutlinedButton(onClick = onAction) {
-            Text(actionLabel)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onAction) { Text(actionLabel) }
+            if (secondaryLabel != null && onSecondary != null) {
+                OutlinedButton(onClick = onSecondary) { Text(secondaryLabel) }
+            }
         }
     }
 }

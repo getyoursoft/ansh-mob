@@ -51,6 +51,7 @@ import com.ansh.ai.data.models.AnshThemeMode
 import com.ansh.ai.data.models.AnshUiState
 import com.ansh.ai.data.models.ProviderKeySpec
 import com.ansh.ai.data.models.SpeechLanguage
+import com.ansh.ai.data.models.SttProvider
 
 @Composable
 fun SettingsScreen(
@@ -59,11 +60,15 @@ fun SettingsScreen(
     onSetThemeMode: (AnshThemeMode) -> Unit,
     onSetDynamicColor: (Boolean) -> Unit,
     onSetLanguage: (SpeechLanguage) -> Unit,
+    onSetSttProvider: (SttProvider) -> Unit,
     onSetSpeakReplies: (Boolean) -> Unit,
     onSetNotificationsEnabled: (Boolean) -> Unit,
+    onSetBiometricLock: (Boolean) -> Unit,
     onSaveApiKey: (String, String) -> Unit,
     onDeleteApiKey: (String) -> Unit,
     onTestVoice: () -> Unit,
+    onTestBiometric: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onRequestMicPermission: () -> Unit,
     onTestReplyNotification: () -> Unit,
@@ -107,6 +112,30 @@ fun SettingsScreen(
                         }
                     }
                     Spacer(Modifier.height(10.dp))
+                    Text("Speech recognition provider", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SttProvider.entries.forEach { stt ->
+                            FilterChip(
+                                selected = uiState.sttProvider == stt,
+                                onClick = { onSetSttProvider(stt) },
+                                label = {
+                                    Text(
+                                        text = when (stt) {
+                                            SttProvider.AUTO_HYBRID -> "Auto"
+                                            SttProvider.GROQ_WHISPER -> "Groq v3"
+                                            SttProvider.ANDROID_SPEECH -> "Google"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -116,10 +145,43 @@ fun SettingsScreen(
                         Switch(checked = uiState.speakReplies, onCheckedChange = onSetSpeakReplies)
                     }
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = onTestVoice) {
-                        Icon(Icons.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Test Google TTS voice")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onTestVoice) {
+                            Icon(Icons.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Test TTS")
+                        }
+                        OutlinedButton(onClick = onOpenDiagnostics) {
+                            Text("Diagnostics")
+                        }
+                    }
+                }
+            }
+
+            item(key = "sec-security") { AnshSectionLabel("Security & Biometrics") }
+            item(key = "security-card") {
+                AnshSurfaceCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Biometric lock for high-risk actions", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                uiState.permissions.biometricStatus,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = uiState.biometricLockEnabled,
+                            onCheckedChange = onSetBiometricLock,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = onTestBiometric) {
+                        Text("Verify fingerprint / PIN")
                     }
                 }
             }

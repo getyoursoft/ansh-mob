@@ -20,6 +20,14 @@
          which requires this SYSTEM_ALERT_WINDOW ("draw over other apps") grant. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- ANSH 4.0 Device Intelligence: explicit MediaProjection screen sharing,
+         BiometricPrompt authentication, and Bluetooth status inspection. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
@@ -133,6 +141,12 @@
         <receiver
             android:name=".notifications.NotificationActions"
             android:exported="false" />
+
+        <!-- Explicit user-consented MediaProjection screen sharing service (Android 14+ compliant). -->
+        <service
+            android:name=".platform.screen.ScreenShareService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
 
         <provider
           android:name="androidx.core.content.FileProvider"

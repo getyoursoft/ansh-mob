@@ -21,6 +21,8 @@ import com.ansh.ai.data.models.RoutineItem
 import com.ansh.ai.data.models.SpeechLanguage
 import com.ansh.ai.data.preferences.AnshPreferences
 import com.ansh.ai.notifications.AnshNotificationManager
+import com.ansh.ai.platform.screen.ScreenShareService
+import com.ansh.ai.platform.security.BiometricHelper
 import com.jarvis.phone.AnshNativeFacade
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -72,18 +74,25 @@ class DeviceStatusRepository(private val context: Context) {
     fun readPermissions(): PermissionSnapshot {
         val mic = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
-        val notifications = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            AnshNotificationManager.canPost(appCtx)
-        } else {
-            AnshNotificationManager.canPost(appCtx)
-        }
+        val camera = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        val bluetooth = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            ContextCompat.checkSelfPermission(appCtx, Manifest.permission.BLUETOOTH_CONNECT) ==
+            PackageManager.PERMISSION_GRANTED
+        val notifications = AnshNotificationManager.canPost(appCtx)
+        val (bioOk, bioStatus) = BiometricHelper.availability(appCtx)
         return PermissionSnapshot(
             microphone = mic,
+            camera = camera,
             notifications = notifications,
             accessibility = AnshNativeFacade.isAccessibilityEnabled(appCtx),
             overlay = AnshNativeFacade.canDrawOverlays(appCtx),
             notificationListener = AnshNativeFacade.isNotificationAccessEnabled(appCtx),
+            bluetoothConnect = bluetooth,
             wakeWordRunning = AnshNativeFacade.isWakeWordRunning(),
+            screenShareRunning = ScreenShareService.state.value.isSharing,
+            biometricAvailable = bioOk,
+            biometricStatus = bioStatus,
         )
     }
 

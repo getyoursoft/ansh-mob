@@ -151,6 +151,82 @@ object AnshNativeFacade {
     fun getReminderAlarmsJson(context: Context): String =
         ReminderAlarms.toJson(ReminderAlarms.list(context))
 
+    /**
+     * Executes a verified device action via existing [DirectActions] (torch, DND, ringer,
+     * media, volume, mic mute, brightness, auto_rotate, lock_screen, navigate, play).
+     * Never executes shell commands; reply reflects post-action Android state.
+     */
+    fun executeDeviceAction(
+        activity: Activity,
+        action: String,
+        value: Int = 0,
+        query: String = "",
+        app: String = "",
+        mode: String = "",
+    ): String {
+        val args = DeviceActionArgs().apply {
+            this.action = action
+            this.value = value
+            this.query = query
+            this.app = app
+            this.mode = mode
+        }
+        return DirectActions.device(activity, args).toString()
+    }
+
+    /**
+     * User-requested accessible UI summary of the active window (excludes password fields
+     * and never collects credentials or silently monitors background apps).
+     */
+    fun readAccessibleScreenSummary(maxNodes: Int = 40): String {
+        val svc = JarvisAccessibilityService.instance
+            ?: return JSONObject().put("ok", false).put("summary", "Accessibility service is not enabled.").toString()
+        val snap = svc.snapshot()
+        val items = org.json.JSONArray()
+        snap.nodes
+            .filter { !it.password && (it.text.isNotBlank() || it.description.isNotBlank()) }
+            .take(maxNodes.coerceIn(1, 80))
+            .forEach { n ->
+                items.put(
+                    JSONObject()
+                        .put("label", n.text.ifBlank { n.description }.take(120))
+                        .put("role", n.role)
+                        .put("clickable", n.clickable)
+                        .put("scrollable", n.scrollable),
+                )
+            }
+        return JSONObject()
+            .put("ok", true)
+            .put("app", snap.app)
+            .put("nodeCount", snap.nodes.size)
+            .put("items", items)
+            .toString()
+    }
+
+    /** Lists user-launchable installed apps (label to packageName) sorted alphabetically. */
+    fun getInstalledLaunchableApps(context: Context): List<Pair<String, String>> {
+        val pm = context.packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return runCatching {
+            pm.queryIntentActivities(intent, 0)
+                .mapNotNull { ri ->
+                    val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
+                    val label = ri.loadLabel(pm)?.toString()?.trim().orEmpty()
+                    if (label.isEmpty() || pkg == context.packageName) null else label to pkg
+                }
+                .distinctBy { it.second }
+                .sortedBy { it.first.lowercase() }
+        }.getOrDefault(emptyList())
+    }
+
+    /** Launches an installed app by package name using its launcher intent. */
+    fun launchAppByPackage(context: Context, packageName: String): Boolean = runCatching {
+        val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
+
     private fun openSettingsIntent(context: Context, intent: Intent) {
         runCatching {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

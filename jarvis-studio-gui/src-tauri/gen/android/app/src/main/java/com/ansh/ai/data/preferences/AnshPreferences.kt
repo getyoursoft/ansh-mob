@@ -7,6 +7,7 @@ import com.ansh.ai.data.models.ChatMessage
 import com.ansh.ai.data.models.MemoryEntry
 import com.ansh.ai.data.models.MessageRole
 import com.ansh.ai.data.models.SpeechLanguage
+import com.ansh.ai.data.models.SttProvider
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -44,6 +45,16 @@ class AnshPreferences(context: Context) {
     var notificationsEnabled: Boolean
         get() = prefs.getBoolean(KEY_NOTIFICATIONS, true)
         set(value) { prefs.edit().putBoolean(KEY_NOTIFICATIONS, value).apply() }
+
+    var sttProvider: SttProvider
+        get() = runCatching {
+            SttProvider.valueOf(prefs.getString(KEY_STT_PROVIDER, SttProvider.AUTO_HYBRID.name) ?: SttProvider.AUTO_HYBRID.name)
+        }.getOrDefault(SttProvider.AUTO_HYBRID)
+        set(value) { prefs.edit().putString(KEY_STT_PROVIDER, value.name).apply() }
+
+    var biometricLockEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BIOMETRIC_LOCK, false)
+        set(value) { prefs.edit().putBoolean(KEY_BIOMETRIC_LOCK, value).apply() }
 
     fun loadMessages(): List<ChatMessage> {
         val raw = prefs.getString(KEY_MESSAGES, "[]") ?: "[]"
@@ -149,6 +160,8 @@ class AnshPreferences(context: Context) {
         private const val KEY_SPEECH_LANG = "speech_language"
         private const val KEY_SPEAK_REPLIES = "speak_replies"
         private const val KEY_NOTIFICATIONS = "notifications_enabled"
+        private const val KEY_STT_PROVIDER = "stt_provider"
+        private const val KEY_BIOMETRIC_LOCK = "biometric_lock_enabled"
         private const val KEY_MESSAGES = "chat_messages"
         private const val KEY_MEMORIES = "memories"
         private const val KEY_ARTIFACTS = "artifacts"

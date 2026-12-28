@@ -23,7 +23,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Nightlight
 import androidx.compose.material.icons.rounded.Send
@@ -95,6 +97,20 @@ fun HomeScreen(
         ) {
             AnshBrandPill(active = voiceState.state != VoiceState.IDLE)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    IconButton(onClick = { onNavigate(AnshDestination.Artifacts) }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Code,
+                            contentDescription = "Artifacts",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surface,
@@ -183,21 +199,21 @@ fun HomeScreen(
 
             Spacer(Modifier.height(28.dp))
 
-            // Quick actions grid (2x2 matching user visual direction)
+            // Quick actions grid (matching ANSH visual direction + Vision & Diagnostics)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 AnshActionTile(
                     icon = Icons.Rounded.AutoAwesome,
-                    label = "Island & Control",
+                    label = "Island & Screen",
                     onClick = { onNavigate(AnshDestination.Automation) },
                     modifier = Modifier.weight(1f),
                 )
                 AnshActionTile(
-                    icon = Icons.Rounded.Timer,
-                    label = "Set Timer",
-                    onClick = onQuickTimer,
+                    icon = Icons.Rounded.CameraAlt,
+                    label = "Camera Vision",
+                    onClick = { onNavigate(AnshDestination.Camera) },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -207,15 +223,15 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 AnshActionTile(
-                    icon = Icons.Rounded.Code,
-                    label = "Artifacts",
-                    onClick = { onNavigate(AnshDestination.Artifacts) },
+                    icon = Icons.Rounded.Timer,
+                    label = "Set Timer",
+                    onClick = onQuickTimer,
                     modifier = Modifier.weight(1f),
                 )
                 AnshActionTile(
-                    icon = Icons.Rounded.Bolt,
-                    label = "Routines",
-                    onClick = { onNavigate(AnshDestination.Routines) },
+                    icon = Icons.Rounded.Info,
+                    label = "Diagnostics",
+                    onClick = { onNavigate(AnshDestination.Diagnostics) },
                     modifier = Modifier.weight(1f),
                 )
             }

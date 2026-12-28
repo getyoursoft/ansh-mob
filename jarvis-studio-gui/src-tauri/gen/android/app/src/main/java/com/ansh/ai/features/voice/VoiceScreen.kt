@@ -57,7 +57,9 @@ fun VoiceScreen(
     onSelectLanguage: (SpeechLanguage) -> Unit,
 ) {
     val active = voiceState.state == VoiceState.LISTENING ||
-        voiceState.state == VoiceState.PROCESSING ||
+        voiceState.state == VoiceState.TRANSCRIBING ||
+        voiceState.state == VoiceState.THINKING ||
+        voiceState.state == VoiceState.GENERATING_AUDIO ||
         voiceState.state == VoiceState.SPEAKING
 
     Column(
@@ -124,7 +126,12 @@ fun VoiceScreen(
             color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            text = voiceState.activeEngine,
+            text = buildString {
+                append(voiceState.metrics.lastSttEngine.ifBlank { uiState.sttProvider.label })
+                append(" · ")
+                append(voiceState.activeEngine)
+                if (voiceState.metrics.totalTurnMs > 0L) append(" · ${voiceState.metrics.totalTurnMs}ms")
+            },
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -200,8 +207,8 @@ fun VoiceScreen(
             ) {
                 IconButton(onClick = onToggleMute) {
                     Icon(
-                        imageVector = if (voiceState.state == VoiceState.MUTED) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                        contentDescription = if (voiceState.state == VoiceState.MUTED) "Unmute" else "Mute",
+                        imageVector = if (voiceState.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                        contentDescription = if (voiceState.isMuted) "Unmute" else "Mute",
                     )
                 }
             }

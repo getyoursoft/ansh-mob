@@ -235,7 +235,9 @@ fun AnshVoiceOrb(
         }.getOrDefault(true)
     }
     val active = state == VoiceState.LISTENING ||
-        state == VoiceState.PROCESSING ||
+        state == VoiceState.TRANSCRIBING ||
+        state == VoiceState.THINKING ||
+        state == VoiceState.GENERATING_AUDIO ||
         state == VoiceState.SPEAKING
 
     val pulse = if (active && animationsEnabled) {
@@ -244,7 +246,10 @@ fun AnshVoiceOrb(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = if (state == VoiceState.PROCESSING) 1100 else 1500, easing = FastOutSlowInEasing),
+                animation = tween(
+                    durationMillis = if (state == VoiceState.THINKING || state == VoiceState.TRANSCRIBING) 1100 else 1500,
+                    easing = FastOutSlowInEasing,
+                ),
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "ansh_orb_pulse",
@@ -255,10 +260,10 @@ fun AnshVoiceOrb(
     }
 
     val accent = when (state) {
-        VoiceState.LISTENING, VoiceState.SPEAKING -> MaterialTheme.colorScheme.primary
-        VoiceState.PROCESSING -> MaterialTheme.colorScheme.secondary
+        VoiceState.LISTENING, VoiceState.SPEAKING, VoiceState.GENERATING_AUDIO -> MaterialTheme.colorScheme.primary
+        VoiceState.THINKING, VoiceState.TRANSCRIBING -> MaterialTheme.colorScheme.secondary
         VoiceState.ERROR -> MaterialTheme.colorScheme.error
-        VoiceState.MUTED -> MaterialTheme.colorScheme.onSurfaceVariant
+        VoiceState.INTERRUPTED -> MaterialTheme.colorScheme.onSurfaceVariant
         VoiceState.IDLE -> MaterialTheme.colorScheme.onSurface
     }
     val coreBg = MaterialTheme.colorScheme.surface

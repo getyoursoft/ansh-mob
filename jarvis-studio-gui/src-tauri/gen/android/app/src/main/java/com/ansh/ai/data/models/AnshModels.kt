@@ -19,22 +19,41 @@ enum class SpeechLanguage(val code: String, val label: String, val ttsLocaleTag:
     }
 }
 
+enum class SttProvider(val label: String) {
+    AUTO_HYBRID("Auto (Groq -> Google)"),
+    GROQ_WHISPER("Groq Whisper v3"),
+    ANDROID_SPEECH("Google Speech"),
+}
+
 enum class VoiceState(val label: String) {
     IDLE("Ready"),
     LISTENING("Listening"),
-    PROCESSING("Thinking"),
+    TRANSCRIBING("Transcribing"),
+    THINKING("Thinking"),
+    GENERATING_AUDIO("Preparing voice"),
     SPEAKING("Speaking"),
-    MUTED("Muted"),
+    INTERRUPTED("Interrupted"),
     ERROR("Needs attention"),
 }
 
+data class VoiceMetrics(
+    val sttMs: Long = 0L,
+    val llmMs: Long = 0L,
+    val ttsStartMs: Long = 0L,
+    val totalTurnMs: Long = 0L,
+    val lastSttEngine: String = "",
+    val lastTtsEngine: String = "",
+)
+
 data class VoiceSnapshot(
     val state: VoiceState = VoiceState.IDLE,
+    val isMuted: Boolean = false,
     val partialTranscript: String = "",
     val lastSpokenReply: String = "",
     val activeEngine: String = "Google Speech Services",
     val rmsDb: Float = 0f,
     val errorMessage: String? = null,
+    val metrics: VoiceMetrics = VoiceMetrics(),
 )
 
 enum class MessageRole { USER, ASSISTANT, SYSTEM }
@@ -88,11 +107,16 @@ data class ProviderKeySpec(
 
 data class PermissionSnapshot(
     val microphone: Boolean = false,
+    val camera: Boolean = false,
     val notifications: Boolean = false,
     val accessibility: Boolean = false,
     val overlay: Boolean = false,
     val notificationListener: Boolean = false,
+    val bluetoothConnect: Boolean = false,
     val wakeWordRunning: Boolean = false,
+    val screenShareRunning: Boolean = false,
+    val biometricAvailable: Boolean = false,
+    val biometricStatus: String = "Unknown",
 )
 
 data class AppUpdateSnapshot(
@@ -102,13 +126,75 @@ data class AppUpdateSnapshot(
     val error: String? = null,
 )
 
+enum class ToolRisk(val label: String) {
+    LOW("Low risk"),
+    MEDIUM("Confirm"),
+    HIGH("High risk"),
+}
+
+enum class DeviceSupportLevel(val label: String) {
+    DIRECT("Direct"),
+    CONFIRM("Confirm"),
+    SETTINGS("System Settings"),
+    UNAVAILABLE("OS Restricted"),
+}
+
+data class ToolActionRecord(
+    val id: String,
+    val toolId: String,
+    val summary: String,
+    val ok: Boolean,
+    val risk: ToolRisk,
+    val timestampMs: Long,
+)
+
+data class PendingToolConfirmation(
+    val toolId: String,
+    val title: String,
+    val description: String,
+    val risk: ToolRisk,
+    val requiresBiometric: Boolean = false,
+    val value: Int = 0,
+    val query: String = "",
+    val app: String = "",
+)
+
+data class DeviceInfoItem(
+    val label: String,
+    val value: String,
+)
+
+data class DeviceInfoSection(
+    val title: String,
+    val items: List<DeviceInfoItem>,
+)
+
+data class ScreenShareState(
+    val isSharing: Boolean = false,
+    val lastOcrText: String = "",
+    val lastSummary: String = "",
+    val frameWidth: Int = 0,
+    val frameHeight: Int = 0,
+    val lastUpdatedMs: Long = 0L,
+    val error: String? = null,
+)
+
+data class CameraAnalysisState(
+    val isAnalyzing: Boolean = false,
+    val lastOcrText: String = "",
+    val lastAnswer: String = "",
+    val error: String? = null,
+)
+
 data class AnshUiState(
     val themeMode: AnshThemeMode = AnshThemeMode.DARK,
     val dynamicColor: Boolean = false,
     val userName: String = "Ansh",
     val speechLanguage: SpeechLanguage = SpeechLanguage.HINGLISH,
+    val sttProvider: SttProvider = SttProvider.AUTO_HYBRID,
     val speakReplies: Boolean = true,
     val notificationsEnabled: Boolean = true,
+    val biometricLockEnabled: Boolean = false,
     val messages: List<ChatMessage> = emptyList(),
     val isSendingChat: Boolean = false,
     val memories: List<MemoryEntry> = emptyList(),
@@ -123,5 +209,10 @@ data class AnshUiState(
     val batteryPercent: Int = -1,
     val isCharging: Boolean = false,
     val dynamicIslandPreview: Boolean = false,
+    val deviceSections: List<DeviceInfoSection> = emptyList(),
+    val toolHistory: List<ToolActionRecord> = emptyList(),
+    val pendingConfirmation: PendingToolConfirmation? = null,
+    val screenSummaryText: String = "",
+    val cameraAnalysis: CameraAnalysisState = CameraAnalysisState(),
     val statusMessage: String? = null,
 )

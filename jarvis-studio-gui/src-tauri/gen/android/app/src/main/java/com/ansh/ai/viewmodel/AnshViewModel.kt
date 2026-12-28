@@ -6,15 +6,23 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ansh.ai.data.models.AnshThemeMode
 import com.ansh.ai.data.models.AnshUiState
 import com.ansh.ai.data.models.ArtifactItem
+import com.ansh.ai.data.models.CameraAnalysisState
 import com.ansh.ai.data.models.ChatMessage
 import com.ansh.ai.data.models.MemoryEntry
 import com.ansh.ai.data.models.MessageRole
+import com.ansh.ai.data.models.PendingToolConfirmation
+import com.ansh.ai.data.models.ScreenShareState
 import com.ansh.ai.data.models.SpeechLanguage
+import com.ansh.ai.data.models.SttProvider
+import com.ansh.ai.data.models.ToolActionRecord
+import com.ansh.ai.data.models.ToolRisk
 import com.ansh.ai.data.models.VoiceSnapshot
 import com.ansh.ai.data.models.VoiceState
 import com.ansh.ai.data.preferences.AnshPreferences
@@ -25,6 +33,11 @@ import com.ansh.ai.data.repository.SecretKeyRepository
 import com.ansh.ai.integration.RustBridge
 import com.ansh.ai.notifications.AnshNotificationManager
 import com.ansh.ai.platform.VoiceEngine
+import com.ansh.ai.platform.device.DeviceInfoProvider
+import com.ansh.ai.platform.screen.ScreenShareService
+import com.ansh.ai.platform.security.BiometricHelper
+import com.ansh.ai.platform.tools.AnshToolRegistry
+import com.ansh.ai.platform.vision.VisionAnalyzer
 import com.jarvis.phone.AnshNativeFacade
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -35,6 +48,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 class AnshViewModel(application: Application) : AndroidViewModel(application) {
     private val appCtx = application.applicationContext
@@ -50,9 +64,13 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
-    private val voiceEngine = VoiceEngine(appCtx) { transcript ->
-        sendMessage(transcript, fromVoice = true)
-    }
+    val screenShareState: StateFlow<ScreenShareState> = ScreenShareService.state
+
+    private val voiceEngine = VoiceEngine(
+        context = appCtx,
+        groqKeyProvider = { secretRepo.readForRequest("groqKey") },
+        onFinalTranscript = { transcript -> sendMessage(transcript, fromVoice = true) },
+    )
     val voiceState: StateFlow<VoiceSnapshot> = voiceEngine.snapshot
 
     init {
@@ -62,7 +80,9 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
             var wasActive = false
             voiceEngine.snapshot.collect { snap ->
                 val active = snap.state == VoiceState.LISTENING ||
-                    snap.state == VoiceState.PROCESSING ||
+                    snap.state == VoiceState.TRANSCRIBING ||
+                    snap.state == VoiceState.THINKING ||
+                    snap.state == VoiceState.GENERATING_AUDIO ||
                     snap.state == VoiceState.SPEAKING
                 val preview = _uiState.value.dynamicIslandPreview
                 if (active || preview) {
@@ -75,13 +95,14 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
                         title = "ANSH · ${snap.state.label}",
                         body = when (snap.state) {
                             VoiceState.LISTENING -> snap.partialTranscript.ifBlank { "Listening..." }
+                            VoiceState.TRANSCRIBING -> "Transcribing..."
+                            VoiceState.THINKING -> "Thinking..."
+                            VoiceState.GENERATING_AUDIO -> "Preparing voice..."
                             VoiceState.SPEAKING -> snap.lastSpokenReply
-                            VoiceState.PROCESSING -> "Thinking..."
                             else -> "Dynamic Island active"
                         },
                     )
                 } else if (wasActive) {
-                    // Trigger the native overlay's 5 s post-reply auto-hide cleanly.
                     val hasReply = snap.lastSpokenReply.isNotBlank()
                     AnshNativeFacade.updateDynamicIsland(
                         context = appCtx,
@@ -105,8 +126,10 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
             dynamicColor = prefs.dynamicColor,
             userName = prefs.userName,
             speechLanguage = prefs.speechLanguage,
+            sttProvider = prefs.sttProvider,
             speakReplies = prefs.speakReplies,
             notificationsEnabled = prefs.notificationsEnabled,
+            biometricLockEnabled = prefs.biometricLockEnabled,
             messages = prefs.loadMessages(),
             memories = prefs.loadMemories(),
             routines = scheduleRepo.loadRoutines(),
@@ -119,6 +142,7 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
             rustLastMicros = RustBridge.lastCallMicros(),
             batteryPercent = battery,
             isCharging = charging,
+            deviceSections = DeviceInfoProvider.collectAll(appCtx),
         )
     }
 
@@ -135,6 +159,7 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
                 rustLastMicros = RustBridge.lastCallMicros(),
                 batteryPercent = battery,
                 isCharging = charging,
+                deviceSections = DeviceInfoProvider.collectAll(appCtx),
             )
         }
     }
@@ -154,6 +179,11 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(speechLanguage = language) }
     }
 
+    fun setSttProvider(provider: SttProvider) {
+        prefs.sttProvider = provider
+        _uiState.update { it.copy(sttProvider = provider) }
+    }
+
     fun setSpeakReplies(enabled: Boolean) {
         prefs.speakReplies = enabled
         _uiState.update { it.copy(speakReplies = enabled) }
@@ -164,33 +194,35 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(notificationsEnabled = enabled) }
     }
 
-    fun setUserName(name: String) {
-        prefs.userName = name
-        _uiState.update { it.copy(userName = prefs.userName) }
+    fun setBiometricLockEnabled(enabled: Boolean) {
+        prefs.biometricLockEnabled = enabled
+        _uiState.update { it.copy(biometricLockEnabled = enabled) }
     }
 
     fun toggleVoiceListening() {
-        val current = voiceState.value.state
-        if (current == VoiceState.LISTENING || current == VoiceState.SPEAKING) {
-            voiceEngine.interrupt()
+        val snap = voiceState.value
+        if (snap.state == VoiceState.SPEAKING || snap.state == VoiceState.GENERATING_AUDIO) {
+            // Barge-in: halt playback immediately and start listening cleanly.
+            voiceEngine.interrupt(restartListening = true, provider = _uiState.value.sttProvider)
+        } else if (snap.state == VoiceState.LISTENING || snap.state == VoiceState.TRANSCRIBING) {
+            voiceEngine.interrupt(restartListening = false)
         } else {
-            voiceEngine.startListening(_uiState.value.speechLanguage)
+            voiceEngine.startListening(_uiState.value.speechLanguage, _uiState.value.sttProvider)
         }
     }
 
     fun interruptVoice() {
-        voiceEngine.interrupt()
+        voiceEngine.interrupt(restartListening = false)
     }
 
     fun toggleMute() {
-        val isMuted = voiceState.value.state == VoiceState.MUTED
-        voiceEngine.setMuted(!isMuted)
+        voiceEngine.setMuted(!voiceState.value.isMuted)
     }
 
     fun testVoice() {
         val lang = _uiState.value.speechLanguage
         val sample = when (lang) {
-            SpeechLanguage.HINDI -> "नमस्ते, मैं अंश हूँ। आपकी आवाज़ और गूगल टीटीएस बिल्कुल सही काम कर रहे हैं।"
+            SpeechLanguage.HINDI -> "नमस्ते, मैं अंश हूँ। गूगल टीटीएस बिल्कुल सही काम कर रहा है।"
             SpeechLanguage.HINGLISH -> "Hey ${_uiState.value.userName}, main ANSH hoon. Google TTS ready hai — bolo kya scene hai?"
             SpeechLanguage.ENGLISH_IN, SpeechLanguage.ENGLISH_US -> "Hey ${_uiState.value.userName}, ANSH is ready with Google Speech Services."
         }
@@ -212,7 +244,7 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
         val updatedMessages = historySnapshot + userMsg
         prefs.saveMessages(updatedMessages)
         _uiState.update { it.copy(messages = updatedMessages, isSendingChat = true) }
-        if (fromVoice) voiceEngine.setProcessing()
+        if (fromVoice) voiceEngine.setThinking()
 
         viewModelScope.launch {
             val reply = chatRepo.sendMessage(
@@ -258,6 +290,156 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
         val ok = secretRepo.delete(secretName)
         _uiState.update { it.copy(providers = secretRepo.loadStatuses()) }
         _events.tryEmit(if (ok) "Key removed from Keystore." else "Key removal failed.")
+    }
+
+    fun requestToolExecution(activity: Activity?, toolId: String, value: Int = 0, query: String = "", app: String = "") {
+        val def = AnshToolRegistry.catalog.firstOrNull { it.id == toolId }
+        if (def != null && (def.risk == ToolRisk.MEDIUM || def.risk == ToolRisk.HIGH)) {
+            _uiState.update {
+                it.copy(
+                    pendingConfirmation = PendingToolConfirmation(
+                        toolId = def.id,
+                        title = def.title,
+                        description = def.description,
+                        risk = def.risk,
+                        requiresBiometric = _uiState.value.biometricLockEnabled && def.risk == ToolRisk.HIGH,
+                        value = value,
+                        query = query,
+                        app = app,
+                    ),
+                )
+            }
+            return
+        }
+        runToolNow(activity, toolId, def?.risk ?: ToolRisk.LOW, value, query, app)
+    }
+
+    fun dismissToolConfirmation() {
+        _uiState.update { it.copy(pendingConfirmation = null) }
+    }
+
+    fun confirmPendingTool(activity: FragmentActivity?) {
+        val pending = _uiState.value.pendingConfirmation ?: return
+        _uiState.update { it.copy(pendingConfirmation = null) }
+        if (pending.requiresBiometric && activity != null) {
+            BiometricHelper.authenticate(
+                activity = activity,
+                title = "Confirm ${pending.title}",
+                subtitle = pending.description,
+                onSuccess = {
+                    runToolNow(activity, pending.toolId, pending.risk, pending.value, pending.query, pending.app)
+                },
+                onFailure = { reason -> _events.tryEmit("Cancelled: $reason") },
+            )
+        } else {
+            runToolNow(activity, pending.toolId, pending.risk, pending.value, pending.query, pending.app)
+        }
+    }
+
+    private fun runToolNow(activity: Activity?, toolId: String, risk: ToolRisk, value: Int, query: String, app: String) {
+        viewModelScope.launch {
+            val res = AnshToolRegistry.execute(activity, appCtx, toolId, value, query, app)
+            val record = ToolActionRecord(
+                id = UUID.randomUUID().toString(),
+                toolId = toolId,
+                summary = res.summary,
+                ok = res.ok,
+                risk = risk,
+                timestampMs = System.currentTimeMillis(),
+            )
+            _uiState.update { it.copy(toolHistory = (listOf(record) + it.toolHistory).take(40)) }
+            _events.tryEmit(res.summary)
+        }
+    }
+
+    fun testBiometric(activity: FragmentActivity?) {
+        if (activity == null) return
+        BiometricHelper.authenticate(
+            activity = activity,
+            title = "ANSH Security Check",
+            subtitle = "Verify using fingerprint or device PIN",
+            onSuccess = { _events.tryEmit("Biometric authentication succeeded.") },
+            onFailure = { reason -> _events.tryEmit("Biometric check: $reason") },
+        )
+    }
+
+    fun analyzeCameraBitmap(bitmap: Bitmap, question: String) {
+        _uiState.update { it.copy(cameraAnalysis = CameraAnalysisState(isAnalyzing = true)) }
+        viewModelScope.launch {
+            val key = secretRepo.readForRequest("geminiKey")
+            val result = VisionAnalyzer.analyzeImage(
+                bitmap = bitmap,
+                question = question,
+                geminiApiKey = key,
+                languageHint = _uiState.value.speechLanguage.label,
+            )
+            bitmap.recycle()
+            _uiState.update {
+                it.copy(
+                    cameraAnalysis = CameraAnalysisState(
+                        isAnalyzing = false,
+                        lastOcrText = result.ocrText,
+                        lastAnswer = result.explanation,
+                        error = result.error,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun analyzeSharedScreen() {
+        val svc = ScreenShareService.instance
+        if (svc == null) {
+            _events.tryEmit("Start screen sharing first.")
+            return
+        }
+        val frame = svc.captureSingleFrame()
+        if (frame == null) {
+            _events.tryEmit("No frame available yet — switch to a screen and retry.")
+            return
+        }
+        _events.tryEmit("Analyzing shared screen...")
+        viewModelScope.launch {
+            val key = secretRepo.readForRequest("geminiKey")
+            val result = VisionAnalyzer.analyzeImage(
+                bitmap = frame,
+                question = "Summarize what is on this Android screen, highlight buttons/errors, and explain clearly.",
+                geminiApiKey = key,
+                languageHint = _uiState.value.speechLanguage.label,
+            )
+            frame.recycle()
+            ScreenShareService.updateAnalysis(result.ocrText, result.explanation, result.error)
+            _events.tryEmit(result.error ?: "Screen analyzed.")
+        }
+    }
+
+    fun stopScreenSharing() {
+        ScreenShareService.stop(appCtx)
+        refreshSystemState()
+    }
+
+    fun readAccessibleScreenSummary() {
+        val raw = AnshNativeFacade.readAccessibleScreenSummary(maxNodes = 30)
+        val obj = runCatching { JSONObject(raw) }.getOrNull()
+        if (obj == null || !obj.optBoolean("ok", false)) {
+            val msg = obj?.optString("summary")?.takeIf { it.isNotBlank() } ?: "Enable Accessibility service first."
+            _uiState.update { it.copy(screenSummaryText = msg) }
+            return
+        }
+        val app = obj.optString("app", "Unknown app")
+        val items = obj.optJSONArray("items")
+        val lines = buildString {
+            append("App: $app\n")
+            if (items != null) {
+                for (i in 0 until items.length()) {
+                    val item = items.optJSONObject(i) ?: continue
+                    append("• ${item.optString("label")}")
+                    if (item.optBoolean("clickable")) append(" [button]")
+                    append("\n")
+                }
+            }
+        }.trim()
+        _uiState.update { it.copy(screenSummaryText = lines) }
     }
 
     fun addMemory(category: String, content: String) {
@@ -321,15 +503,11 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openQuickTimer(minutes: Int = 15) {
-        if (!scheduleRepo.openSetTimer(minutes)) {
-            _events.tryEmit("No Clock app available for timers.")
-        }
+        if (!scheduleRepo.openSetTimer(minutes)) _events.tryEmit("No Clock app available for timers.")
     }
 
     fun openClockAlarms() {
-        if (!scheduleRepo.openAlarms()) {
-            _events.tryEmit("No Clock app available.")
-        }
+        if (!scheduleRepo.openAlarms()) _events.tryEmit("No Clock app available.")
     }
 
     fun checkUpdates(activity: Activity?) {
@@ -367,10 +545,11 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun emergencyStop() {
-        voiceEngine.interrupt()
+        voiceEngine.interrupt(restartListening = false)
+        ScreenShareService.stop(appCtx)
         AnshNativeFacade.triggerEmergencyStop()
         AnshNativeFacade.updateDynamicIsland(appCtx, false, false, false, "idle", "", "")
-        _uiState.update { it.copy(dynamicIslandPreview = false) }
+        _uiState.update { it.copy(dynamicIslandPreview = false, pendingConfirmation = null) }
         _events.tryEmit("Emergency STOP signaled.")
     }
 
