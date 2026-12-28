@@ -25,6 +25,30 @@ const navLogoutBtn = document.getElementById("nav-logout-btn");
 
 let pendingDownloadAfterSignIn = false;
 let gsiInitialized = false;
+let lastGsiWidth = 0;
+
+function getGsiButtonWidth() {
+  const measured = gsiSlot?.getBoundingClientRect?.().width || 0;
+  const fallback = Math.max(200, (window.innerWidth || 360) - 76);
+  const available = measured > 40 ? measured : fallback;
+  return Math.max(200, Math.min(300, Math.floor(available - 4)));
+}
+
+function renderGsiButton() {
+  if (!gsiSlot || !window.google?.accounts?.id) return;
+  const width = getGsiButtonWidth();
+  if (gsiSlot.childElementCount > 0 && Math.abs(width - lastGsiWidth) < 20) return;
+  lastGsiWidth = width;
+  gsiSlot.innerHTML = "";
+  window.google.accounts.id.renderButton(gsiSlot, {
+    type: "standard",
+    theme: "filled_black",
+    size: "large",
+    text: "continue_with",
+    shape: "pill",
+    width,
+  });
+}
 
 function readSession() {
   let user = null;
@@ -105,28 +129,23 @@ function closeModal() {
 }
 
 function initGoogleButton() {
-  if (gsiInitialized || !gsiSlot) return;
+  if (!gsiSlot || modal?.hidden) return;
   if (!window.google?.accounts?.id) {
     setStatus("Loading Google Sign-In...");
     setTimeout(initGoogleButton, 250);
     return;
   }
-  gsiInitialized = true;
+  if (!gsiInitialized) {
+    gsiInitialized = true;
+    window.google.accounts.id.initialize({
+      client_id: GOOGLE_WEB_CLIENT_ID,
+      callback: handleGoogleCredential,
+      auto_select: false,
+      cancel_on_tap_outside: true,
+    });
+  }
   setStatus("");
-  window.google.accounts.id.initialize({
-    client_id: GOOGLE_WEB_CLIENT_ID,
-    callback: handleGoogleCredential,
-    auto_select: false,
-    cancel_on_tap_outside: true,
-  });
-  window.google.accounts.id.renderButton(gsiSlot, {
-    type: "standard",
-    theme: "filled_black",
-    size: "large",
-    text: "continue_with",
-    shape: "pill",
-    width: 280,
-  });
+  renderGsiButton();
 }
 
 async function handleGoogleCredential(response) {
@@ -280,6 +299,11 @@ logoutBtn?.addEventListener("click", signOut);
 navLogoutBtn?.addEventListener("click", signOut);
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && modal && !modal.hidden) closeModal();
+});
+window.addEventListener("resize", () => {
+  if (modal && !modal.hidden && signedOutView && !signedOutView.hidden) {
+    renderGsiButton();
+  }
 });
 
 renderAuthState();
