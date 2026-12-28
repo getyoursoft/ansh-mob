@@ -29,12 +29,11 @@ let lastGsiWidth = 0;
 
 function getGsiButtonWidth() {
   const card = gsiSlot?.closest?.(".auth-card");
-  const cardWidth = card?.clientWidth || window.innerWidth || 360;
-  const style = card ? getComputedStyle(card) : null;
-  const pad = style
-    ? (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0)
-    : 48;
-  return Math.round(Math.max(200, Math.min(280, cardWidth - pad)));
+  const cardWidth = card?.clientWidth || 0;
+  if (cardWidth < 120) return 260;
+  const style = getComputedStyle(card);
+  const pad = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+  return Math.round(Math.max(220, Math.min(280, cardWidth - pad)));
 }
 
 function renderGsiButton() {
@@ -49,6 +48,7 @@ function renderGsiButton() {
     size: "large",
     text: "continue_with",
     shape: "pill",
+    logo_alignment: "left",
     width,
   });
 }

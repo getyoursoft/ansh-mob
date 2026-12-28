@@ -1724,13 +1724,29 @@ body.auth-open {
 }
 
 .gsi-wrap {
-  display: flex;
-  justify-content: center;
-  align-items: center;
+  display: flex !important;
+  justify-content: center !important;
+  align-items: center !important;
   flex-shrink: 0;
   width: 100%;
-  min-height: 48px;
-  margin: 0 auto 1.1rem;
+  min-height: 50px;
+  margin: 0 auto 1.15rem;
+  overflow: visible !important;
+}
+
+.gsi-wrap > div {
+  display: block !important;
+  width: auto !important;
+  height: auto !important;
+  margin: 0 auto !important;
+  overflow: visible !important;
+}
+
+.gsi-wrap iframe {
+  display: block !important;
+  max-width: none !important;
+  min-height: 44px !important;
+  box-sizing: content-box !important;
 }
 
 .auth-legal {
