@@ -19,10 +19,49 @@ export function applySecurityHeaders(res: VercelResponse): void {
   res.setHeader("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
 }
 
+const DEFAULT_ALLOWED_ORIGINS = ["https://ansh-ai.page.gd"];
+
+function getAllowedOrigins(): Set<string> {
+  const raw = process.env.ALLOWED_WEB_ORIGINS;
+  const set = new Set(DEFAULT_ALLOWED_ORIGINS);
+  if (raw) {
+    raw.split(",").forEach((entry) => {
+      const cleaned = entry.trim().replace(/\/+$/, "");
+      if (cleaned) set.add(cleaned);
+    });
+  }
+  return set;
+}
+
+export function applyCors(req: VercelRequest, res: VercelResponse): boolean {
+  const origin = req.headers.origin;
+  if (typeof origin === "string" && origin.length > 0) {
+    const clean = origin.trim().replace(/\/+$/, "");
+    const allowed = getAllowedOrigins();
+    const isLocalDev =
+      (process.env.NODE_ENV ?? "development") !== "production" &&
+      (clean.startsWith("http://localhost:") || clean.startsWith("http://127.0.0.1:"));
+    if (allowed.has(clean) || isLocalDev) {
+      res.setHeader("Access-Control-Allow-Origin", clean);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+      res.setHeader("Access-Control-Max-Age", "86400");
+    }
+  }
+  if (req.method === "OPTIONS") {
+    applySecurityHeaders(res);
+    res.status(204).end();
+    return true;
+  }
+  return false;
+}
+
 export function requireMethod(req: VercelRequest, res: VercelResponse, method: string): boolean {
   applySecurityHeaders(res);
+  if (applyCors(req, res)) return false;
   if (req.method !== method) {
-    res.setHeader("Allow", method);
+    res.setHeader("Allow", `${method}, OPTIONS`);
     res.status(405).json({ error: "method_not_allowed", message: `Expected ${method}.` });
     return false;
   }

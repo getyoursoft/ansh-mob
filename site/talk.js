@@ -286,25 +286,5 @@ if (ctas && "IntersectionObserver" in window) {
   new IntersectionObserver(([e]) => html.classList.toggle("cta-in", e.isIntersecting)).observe(ctas);
 }
 
-// Keep every Download button pointed straight at the newest signed .apk asset so a tap
-// starts downloading immediately instead of opening a release webpage.
-const dlLinks = [...document.querySelectorAll("a.apk-dl")];
-if (dlLinks.length) {
-  fetch("https://api.github.com/repos/mastgamerz37-ux/ansh-mob/releases/latest", {
-    headers: { Accept: "application/vnd.github+json" },
-  })
-    .then((res) => (res.ok ? res.json() : null))
-    .then((rel) => {
-      const apk = rel?.assets?.find(
-        (a) => typeof a?.name === "string" && a.name.endsWith(".apk") && !/unsigned|debug/i.test(a.name),
-      );
-      if (!apk?.browser_download_url) return;
-      for (const a of dlLinks) {
-        a.href = apk.browser_download_url;
-        a.setAttribute("download", apk.name);
-      }
-    })
-    .catch(() => {
-      // Static href already points straight at a signed direct .apk download.
-    });
-}
+// APK downloads are gated behind verified Google Sign-In in auth.js
+// (POST /api/v1/auth/google/verify -> GET /api/v1/download/apk).

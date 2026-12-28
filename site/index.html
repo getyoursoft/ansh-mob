@@ -30,7 +30,6 @@
   "operatingSystem": "Android 7.0+",
   "applicationCategory": "ProductivityApplication",
   "url": "https://ansh-ai.page.gd/",
-  "downloadUrl": "https://github.com/mastgamerz37-ux/ansh-mob/releases/download/v3.2.5/ANSH-v3.2.5-arm64.apk",
   "description": "Fast, bezel-less Android AI voice assistant with Gemini Live realtime voice, smooth Google TTS, Hinglish/Hindi/English support, cross-app Dynamic Island, and screen vision.",
   "offers": {
     "@type": "Offer",
@@ -53,7 +52,9 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Inter:wght@300;400;500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <script type="module" src="talk.js"></script>
+<script type="module" src="auth.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -65,6 +66,7 @@
     <a href="#pc-h">PC</a>
     <a href="#tv-h">TV</a>
     <a href="#start">Install</a>
+    <button type="button" class="nav-auth-btn" id="nav-auth-btn">Sign in</button>
   </nav>
 </header>
 
@@ -79,10 +81,10 @@
       <h1 class="wave" aria-label="Hey Ansh."><span aria-hidden="true"><i>H</i><i>e</i><i>y</i></span> <em aria-hidden="true"><i>A</i><i>n</i><i>s</i><i>h</i><i class="dot">.</i></em></h1>
       <p class="lede">Your own AI friend — sharp, witty, and bezel-less. It speaks smooth Hinglish with Google TTS, floats as a live Dynamic Island, sees your screen, and runs your phone, PC &amp; TV.</p>
       <div class="ctas">
-        <a class="btn btn--go apk-dl" href="https://github.com/mastgamerz37-ux/ansh-mob/releases/download/v3.2.5/ANSH-v3.2.5-arm64.apk" download>Download APK</a>
+        <a class="btn btn--go apk-dl" href="#start" data-apk-gate>Download APK</a>
         <a class="btn" href="#phone-h">Explore Features</a>
       </div>
-      <p class="fine">Free for Android 7.0+ (arm64). Zero server needed — keys stay encrypted on your phone, and new updates install automatically inside the app.</p>
+      <p class="fine">Free for Android 7.0+ (arm64). Sign in with Google to download the verified signed APK. Updates install automatically inside the app.</p>
     </div>
   </section>
 
@@ -294,7 +296,7 @@
         </li>
       </ol>
       <div class="ctas">
-        <a class="btn btn--go apk-dl" href="https://github.com/mastgamerz37-ux/ansh-mob/releases/download/v3.2.5/ANSH-v3.2.5-arm64.apk" download>Download for Android</a>
+        <a class="btn btn--go apk-dl" href="#start" data-apk-gate>Download for Android</a>
         <a class="btn" href="#phone-h">Back to features</a>
       </div>
     </div>
@@ -308,10 +310,39 @@
     <nav aria-label="Project links">
       <a href="#phone-h">Features</a>
       <a href="#start">Install</a>
-      <a class="apk-dl" href="https://github.com/mastgamerz37-ux/ansh-mob/releases/download/v3.2.5/ANSH-v3.2.5-arm64.apk" download>Latest APK</a>
+      <a class="apk-dl" href="#start" data-apk-gate>Latest APK</a>
+      <a href="/privacy.html">Privacy</a>
+      <a href="/terms.html">Terms</a>
     </nav>
   </div>
 </footer>
+
+<div class="auth-modal" id="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title" hidden>
+  <div class="auth-card">
+    <button type="button" class="auth-close" id="auth-close" aria-label="Close">&times;</button>
+    <div class="auth-brand"><i aria-hidden="true"></i>ANSH</div>
+
+    <div id="auth-signed-out">
+      <h2 id="auth-title">Sign in to download ANSH</h2>
+      <p class="auth-sub">Continue with your Google account to verify your download and unlock the latest signed Android APK.</p>
+      <div class="gsi-wrap" id="gsi-button"></div>
+      <p class="auth-legal">By continuing, you agree to our <a href="/terms.html">Terms</a> and <a href="/privacy.html">Privacy Policy</a>.</p>
+    </div>
+
+    <div id="auth-signed-in" hidden>
+      <h2>You're signed in</h2>
+      <p class="auth-user-name" id="auth-user-name"></p>
+      <p class="auth-user-email" id="auth-user-email"></p>
+      <div class="auth-actions">
+        <button type="button" class="btn btn--go" id="auth-download-now">Download Latest APK</button>
+        <button type="button" class="btn" id="auth-logout">Sign out</button>
+      </div>
+    </div>
+
+    <p class="auth-status" id="auth-status" role="status" hidden></p>
+    <p class="auth-error" id="auth-error" role="alert" hidden></p>
+  </div>
+</div>
 
 <div class="torch" aria-hidden="true"></div>
 <form class="bar" id="bar" aria-label="Talk to this page">

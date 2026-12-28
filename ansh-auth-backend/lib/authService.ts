@@ -182,6 +182,10 @@ export class AuthService {
     return count;
   }
 
+  async logDownloadEvent(userId: string): Promise<void> {
+    await this.safeAudit(userId, "apk_download_requested", "success");
+  }
+
   private async safeAudit(userId: string | null, event: string, result: "success" | "failure" | "warning"): Promise<void> {
     try {
       await this.repo.recordAuditLog({ userId, event, result });
