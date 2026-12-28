@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import { getPool, withTransaction } from "./db.ts";
+import { getPool, withTransaction } from "./db.js";
 
 export interface UserProfile {
   id: string;

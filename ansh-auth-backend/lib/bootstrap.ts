@@ -1,7 +1,7 @@
-import { AuthService } from "./authService.ts";
-import { loadEnv, type AuthEnv } from "./env.ts";
-import { OfficialGoogleTokenVerifier } from "./google.ts";
-import { PostgresAuthRepository } from "./repository.ts";
+import { AuthService } from "./authService.js";
+import { loadEnv, type AuthEnv } from "./env.js";
+import { OfficialGoogleTokenVerifier } from "./google.js";
+import { PostgresAuthRepository } from "./repository.js";
 
 let cachedEnv: AuthEnv | null = null;
 let cachedService: AuthService | null = null;

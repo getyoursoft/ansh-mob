@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { z } from "zod";
-import { getAuthService } from "../../../../lib/bootstrap.ts";
-import { AuthHttpError, getClientIp, requireMethod, sendError } from "../../../../lib/http.ts";
+import { getAuthService } from "../../../../lib/bootstrap.js";
+import { AuthHttpError, getClientIp, requireMethod, sendError } from "../../../../lib/http.js";
 
 const verifySchema = z.object({
   idToken: z.string().min(20).max(8192),

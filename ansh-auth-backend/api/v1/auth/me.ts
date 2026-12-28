@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { getAuthService } from "../../../lib/bootstrap.ts";
-import { AuthHttpError, getBearerToken, requireMethod, sendError } from "../../../lib/http.ts";
+import { getAuthService } from "../../../lib/bootstrap.js";
+import { AuthHttpError, getBearerToken, requireMethod, sendError } from "../../../lib/http.js";
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   if (!requireMethod(req, res, "GET")) return;

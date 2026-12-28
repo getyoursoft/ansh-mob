@@ -1,13 +1,13 @@
-import type { GoogleTokenVerifier } from "./google.ts";
-import { AuthHttpError } from "./http.ts";
-import type { AuthRepository, UserProfile } from "./repository.ts";
+import type { GoogleTokenVerifier } from "./google.js";
+import { AuthHttpError } from "./http.js";
+import type { AuthRepository, UserProfile } from "./repository.js";
 import {
   generateRefreshToken,
   hashRefreshToken,
   signAccessToken,
   type TokenConfig,
   verifyAccessToken,
-} from "./tokens.ts";
+} from "./tokens.js";
 
 export interface SessionBundle {
   accessToken: string;

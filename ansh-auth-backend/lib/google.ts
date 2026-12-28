@@ -1,5 +1,5 @@
 import { OAuth2Client } from "google-auth-library";
-import { AuthHttpError } from "./http.ts";
+import { AuthHttpError } from "./http.js";
 
 export interface VerifiedGoogleIdentity {
   sub: string;

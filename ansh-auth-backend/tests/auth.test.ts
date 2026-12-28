@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { describe, it } from "node:test";
-import { AuthService } from "../lib/authService.ts";
-import { loadEnv } from "../lib/env.ts";
-import type { GoogleTokenVerifier, VerifiedGoogleIdentity } from "../lib/google.ts";
-import { AuthHttpError } from "../lib/http.ts";
-import type { AuthRepository, SessionRecord, UserProfile } from "../lib/repository.ts";
-import { signAccessToken, type TokenConfig } from "../lib/tokens.ts";
+import { AuthService } from "../lib/authService.js";
+import { loadEnv } from "../lib/env.js";
+import type { GoogleTokenVerifier, VerifiedGoogleIdentity } from "../lib/google.js";
+import { AuthHttpError } from "../lib/http.js";
+import type { AuthRepository, SessionRecord, UserProfile } from "../lib/repository.js";
+import { signAccessToken, type TokenConfig } from "../lib/tokens.js";
 
 class InMemoryAuthRepository implements AuthRepository {
   users = new Map<string, UserProfile>();

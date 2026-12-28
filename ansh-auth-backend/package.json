@@ -10,8 +10,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "tsc",
-    "migrate": "node --experimental-strip-types scripts/migrate.ts",
-    "test": "node --experimental-strip-types --test tests/auth.test.ts"
+    "migrate": "tsc && node dist/scripts/migrate.js",
+    "test": "tsc && node --test dist/tests/auth.test.js"
   },
   "dependencies": {
     "google-auth-library": "^9.15.1",
