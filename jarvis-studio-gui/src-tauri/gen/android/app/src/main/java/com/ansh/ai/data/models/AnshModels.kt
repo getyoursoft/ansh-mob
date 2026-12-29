@@ -19,10 +19,25 @@ enum class SpeechLanguage(val code: String, val label: String, val ttsLocaleTag:
     }
 }
 
+enum class GeminiVoice(val voiceName: String, val label: String, val description: String) {
+    CHARON("Charon", "Charon", "Calm deep male"),
+    PUCK("Puck", "Puck", "Energetic friendly male"),
+    AOEDE("Aoede", "Aoede", "Smooth natural female"),
+    KORE("Kore", "Kore", "Warm clear female"),
+    FENRIR("Fenrir", "Fenrir", "Bold expressive male"),
+    ;
+
+    companion object {
+        fun fromName(name: String?): GeminiVoice =
+            entries.firstOrNull { it.voiceName.equals(name, ignoreCase = true) } ?: CHARON
+    }
+}
+
 enum class SttProvider(val label: String) {
-    AUTO_HYBRID("Auto (Groq -> Google)"),
-    GROQ_WHISPER("Groq Whisper v3"),
-    ANDROID_SPEECH("Google Speech"),
+    GEMINI_LIVE("Gemini Live"),
+    AUTO_HYBRID("Gemini Live"),
+    GROQ_WHISPER("Gemini Live"),
+    ANDROID_SPEECH("Gemini Live"),
 }
 
 enum class VoiceState(val label: String) {
@@ -48,9 +63,11 @@ data class VoiceMetrics(
 data class VoiceSnapshot(
     val state: VoiceState = VoiceState.IDLE,
     val isMuted: Boolean = false,
+    val isLiveConnected: Boolean = false,
     val partialTranscript: String = "",
     val lastSpokenReply: String = "",
-    val activeEngine: String = "Google Speech Services",
+    val activeEngine: String = "Gemini Live",
+    val activeVoice: String = "Charon",
     val rmsDb: Float = 0f,
     val errorMessage: String? = null,
     val metrics: VoiceMetrics = VoiceMetrics(),
@@ -196,10 +213,11 @@ data class CastDeviceItem(
 
 data class AnshUiState(
     val themeMode: AnshThemeMode = AnshThemeMode.DARK,
-    val dynamicColor: Boolean = true,
+    val dynamicColor: Boolean = false,
     val userName: String = "Ansh",
     val speechLanguage: SpeechLanguage = SpeechLanguage.HINGLISH,
-    val sttProvider: SttProvider = SttProvider.AUTO_HYBRID,
+    val geminiVoice: GeminiVoice = GeminiVoice.CHARON,
+    val sttProvider: SttProvider = SttProvider.GEMINI_LIVE,
     val speakReplies: Boolean = true,
     val notificationsEnabled: Boolean = true,
     val biometricLockEnabled: Boolean = false,

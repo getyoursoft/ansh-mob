@@ -66,6 +66,7 @@ fun HomeScreen(
     voiceState: VoiceSnapshot,
     onNavigate: (AnshDestination) -> Unit,
     onOrbTap: () -> Unit,
+    onRequestMicPermission: () -> Unit = {},
     onQuickTimer: () -> Unit,
     onSendPrompt: (String) -> Unit,
 ) {
@@ -200,7 +201,64 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(10.dp))
+
+            val hasGeminiKey = remember(uiState.providers) {
+                uiState.providers.any { it.secretName == "geminiKey" && it.configured }
+            }
+            if (!uiState.isHydrating && (!hasGeminiKey || !uiState.permissions.microphone)) {
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "Quick setup (easy start)",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!uiState.permissions.microphone) {
+                                Surface(
+                                    onClick = onRequestMicPermission,
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                ) {
+                                    Text(
+                                        text = "1. Allow Mic",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
+                            if (!hasGeminiKey) {
+                                Surface(
+                                    onClick = { onNavigate(AnshDestination.Settings) },
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                ) {
+                                    Text(
+                                        text = if (!uiState.permissions.microphone) "2. Add Gemini Key" else "Add Gemini Key",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
 
             Row(modifier = Modifier.fillMaxWidth()) {
                 Text(

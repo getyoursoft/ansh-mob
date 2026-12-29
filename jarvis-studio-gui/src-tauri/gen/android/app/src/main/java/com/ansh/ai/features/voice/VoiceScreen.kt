@@ -67,6 +67,7 @@ fun VoiceScreen(
     onToggleMute: () -> Unit,
     onTestVoice: () -> Unit,
     onSelectLanguage: (SpeechLanguage) -> Unit,
+    onOpenSettings: () -> Unit = {},
 ) {
     val active = voiceState.state == VoiceState.LISTENING ||
         voiceState.state == VoiceState.TRANSCRIBING ||
@@ -121,9 +122,9 @@ fun VoiceScreen(
                     )
                 }
             }
-            AnshBrandPill(active = active, label = if (active) "MIC ACTIVE" else "READY")
+            AnshBrandPill(active = active, label = if (active) "LIVE ACTIVE" else "GEMINI LIVE")
             Text(
-                text = "VOICE SESSION",
+                text = voiceState.activeVoice.uppercase(Locale.US),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = FontFamily.Monospace,
                     letterSpacing = 1.2.sp,
@@ -233,18 +234,39 @@ fun VoiceScreen(
         }
 
         Spacer(Modifier.height(8.dp))
-        Text(
-            text = when (voiceState.state) {
-                VoiceState.LISTENING -> "Go ahead, I'm listening."
-                VoiceState.TRANSCRIBING -> "Understanding what you said..."
-                VoiceState.THINKING -> "Thinking of the best reply..."
-                VoiceState.SPEAKING -> "Tap Stop anytime to interrupt."
-                VoiceState.ERROR -> voiceState.errorMessage ?: "Something went wrong."
-                else -> "Tap the orb to start speaking."
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (voiceState.state == VoiceState.ERROR) AnshError else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+            Text(
+                text = when (voiceState.state) {
+                    VoiceState.LISTENING -> if (voiceState.isMuted) "Mic muted — tap Unmute to talk." else "Go ahead, I'm listening live."
+                    VoiceState.TRANSCRIBING -> "Understanding what you said..."
+                    VoiceState.THINKING -> "Connecting to Gemini Live..."
+                    VoiceState.GENERATING_AUDIO -> "Preparing Gemini Live voice..."
+                    VoiceState.SPEAKING -> "Speak or tap Stop anytime to interrupt."
+                    VoiceState.ERROR -> voiceState.errorMessage ?: "Something went wrong."
+                    else -> "Tap the orb for pure Gemini Live voice."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (voiceState.state == VoiceState.ERROR) AnshError else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+        val hasGeminiKey = remember(uiState.providers) {
+            uiState.providers.any { it.secretName == "geminiKey" && it.configured }
+        }
+        if (!uiState.isHydrating && !hasGeminiKey) {
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                onClick = onOpenSettings,
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+            ) {
+                Text(
+                    text = "Add Gemini Key to start live voice →",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                )
+            }
+        }
 
         Spacer(Modifier.weight(1f))
 
@@ -269,7 +291,7 @@ fun VoiceScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = if (active) timerText else voiceState.metrics.lastSttEngine.ifBlank { "READY" },
+                    text = if (active) timerText else "GEMINI LIVE · ${voiceState.activeVoice.uppercase(Locale.US)}",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -371,7 +393,7 @@ fun VoiceScreen(
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text("Test TTS", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    Text("Test Live", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
             }
         }

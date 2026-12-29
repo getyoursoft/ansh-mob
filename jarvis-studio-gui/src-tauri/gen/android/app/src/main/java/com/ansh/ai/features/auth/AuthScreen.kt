@@ -72,7 +72,7 @@ import com.ansh.ai.data.auth.AuthUiState
 @Composable
 fun AuthScreen(
     authState: AuthUiState,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onContinueWithGoogle: () -> Unit,
     onRetryRestore: () -> Unit,
     onLogout: () -> Unit,
@@ -93,7 +93,7 @@ fun AuthScreen(
         AnshTopBar(
             title = if (signedIn) "Account" else "",
             subtitle = if (signedIn) "Manage your profile and what syncs." else null,
-            breadcrumb = "ACCOUNT",
+            breadcrumb = if (onBack != null || signedIn) "ACCOUNT" else "SIGN IN",
             onBack = onBack,
         )
 

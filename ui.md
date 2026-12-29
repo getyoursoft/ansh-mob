@@ -2,7 +2,8 @@
 
 > **Platform:** 100% Native **Kotlin + Jetpack Compose + Material 3** (`com.ansh.ai.NativeMainActivity`)
 > **Android APK Status:** Zero React / Vite / WebView frontend bundled (`JS assets: 0`, `libjarvis_studio_gui_lib.so` Rust core included).
-> **Verified against commit:** `2a4178d` (`main`) + local Figma native UI redesign (built & verified in `app-arm64-debug.apk`, `JS/CSS assets: 0`, Dynamic Color default `false` so Obsidian `#101114` + Warm Amber `#F5A623` show immediately on launch; toggleable in Settings).
+> **Version:** `1.0.0` (build `3020050`) · Release APK: `ansh.apk` built via GitHub Actions
+> **Verified:** Native Compose (all 13 screens), pure Gemini Live (`Charon` default), 1s splash, Google login-first gate, `mastgamerz37@gmail.com` support, `JS/CSS assets: 0`, Dynamic Color default `false`.
 
 ---
 
@@ -17,7 +18,7 @@
 | **Launcher App Shortcuts** | **3** | `Voice`, `Chat`, `Standby` (`res/xml/shortcuts.xml`) |
 | **System Overlay Surfaces** | **1** | Cross-app **Dynamic Island** (`DynamicIslandOverlay.kt`) |
 | **Notification Channels** | **5** | `ansh_assistant`, `ansh_replies`, `ansh_progress`, `ansh_alerts`, `ansh_calls` |
-| **React / WebView Pages in Android APK** | **0** | `MainActivity.kt` & `activity_main.xml` removed (`jarvis-studio-gui/src/` kept only for Windows desktop + repo tests) |
+| **React / WebView Pages in Repo & APK** | **0** | `MainActivity.kt`, `activity_main.xml`, `jarvis-studio-gui/src/`, `public/`, `dist/`, React/Vite configs & deps completely removed |
 
 ---
 

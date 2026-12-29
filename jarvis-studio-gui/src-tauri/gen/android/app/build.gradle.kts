@@ -32,8 +32,12 @@ android {
         val googleWebClientId = (project.findProperty("ANSH_GOOGLE_WEB_CLIENT_ID") as? String)
             ?: System.getenv("ANSH_GOOGLE_WEB_CLIENT_ID")
             ?: ""
+        val supportEmail = (project.findProperty("ANSH_SUPPORT_EMAIL") as? String)
+            ?: System.getenv("ANSH_SUPPORT_EMAIL")
+            ?: "mastgamerz37@gmail.com"
         buildConfigField("String", "ANSH_AUTH_BASE_URL", "\"${authBaseUrl.replace("\"", "")}\"")
         buildConfigField("String", "ANSH_GOOGLE_WEB_CLIENT_ID", "\"${googleWebClientId.replace("\"", "")}\"")
+        buildConfigField("String", "ANSH_SUPPORT_EMAIL", "\"${supportEmail.replace("\"", "")}\"")
     }
     // The signing key stays out of the repo and out of synced folders: CI writes
     // keystore.properties into gen/android, a dev machine keeps it in ~/.jarvis-signing.
@@ -139,6 +143,9 @@ dependencies {
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+
+    // OkHttp WebSocket for low-latency bidirectional Gemini Live native audio
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.4")

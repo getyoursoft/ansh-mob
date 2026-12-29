@@ -1,13 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "ANSH",
-  "version": "3.2.0",
+  "version": "1.0.0",
   "identifier": "com.ansh.ai",
   "build": {
-    "beforeDevCommand": "npm run dev",
-    "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build",
-    "frontendDist": "../dist"
+    "beforeBuildCommand": "node ../scripts/prepare-native-android-dist.mjs",
+    "frontendDist": "../dist-android-native"
   },
   "app": {
     "windows": [
@@ -94,7 +92,7 @@
       }
     },
     "android": {
-      "versionCode": 3020004
+      "versionCode": 3020050
     }
   }
 }

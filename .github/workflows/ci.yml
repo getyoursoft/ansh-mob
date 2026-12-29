@@ -24,29 +24,12 @@ jobs:
           cache: npm
           cache-dependency-path: jarvis-studio-gui/package-lock.json
 
-      # Vite and Vitest build the Rust core (jarvis-studio-gui/core) to WebAssembly.
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-
       - run: npm ci
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Lint
-        run: npm run lint
 
       - name: Shared protocol and release-gate regressions
         run: |
           npm run test:contracts
           npm run test:release-gate
-
-      - name: Test
-        run: npm run test
-
-      - name: Build
-        run: npm run build
 
   core:
     runs-on: ubuntu-latest

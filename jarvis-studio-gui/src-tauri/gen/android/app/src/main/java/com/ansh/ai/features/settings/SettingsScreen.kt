@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -76,6 +78,7 @@ import com.ansh.ai.data.auth.AuthStatus
 import com.ansh.ai.data.auth.AuthUiState
 import com.ansh.ai.data.models.AnshThemeMode
 import com.ansh.ai.data.models.AnshUiState
+import com.ansh.ai.data.models.GeminiVoice
 import com.ansh.ai.data.models.ProviderKeySpec
 import com.ansh.ai.data.models.SpeechLanguage
 import com.ansh.ai.data.models.SttProvider
@@ -90,6 +93,7 @@ fun SettingsScreen(
     onSetThemeMode: (AnshThemeMode) -> Unit,
     onSetDynamicColor: (Boolean) -> Unit,
     onSetLanguage: (SpeechLanguage) -> Unit,
+    onSetGeminiVoice: (GeminiVoice) -> Unit,
     onSetSttProvider: (SttProvider) -> Unit,
     onSetSpeakReplies: (Boolean) -> Unit,
     onSetNotificationsEnabled: (Boolean) -> Unit,
@@ -107,6 +111,8 @@ fun SettingsScreen(
     onInstallUpdate: () -> Unit,
     onOpenAppDetails: () -> Unit,
     onOpenDevices: () -> Unit,
+    onBugSupport: () -> Unit,
+    onCopyDiagnostics: () -> Unit,
 ) {
     var voiceExpanded by remember { mutableStateOf(false) }
     var keysExpanded by remember { mutableStateOf(false) }
@@ -155,8 +161,8 @@ fun SettingsScreen(
                         icon = Icons.Rounded.Mic,
                         iconTint = AnshLavender,
                         iconBg = AnshLavenderDim,
-                        title = "Voice & STT",
-                        subtitle = "${uiState.speechLanguage.label}  ·  ${uiState.sttProvider.label}",
+                        title = "Gemini Live Voice",
+                        subtitle = "${uiState.speechLanguage.label}  ·  ${uiState.geminiVoice.voiceName} (${uiState.geminiVoice.description})",
                         expanded = voiceExpanded,
                         onClick = { voiceExpanded = !voiceExpanded },
                     )
@@ -189,7 +195,7 @@ fun SettingsScreen(
                                 }
                             }
                             Text(
-                                "RECOGNITION PROVIDER",
+                                "GEMINI LIVE VOICE",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = FontFamily.Monospace,
                                     letterSpacing = 1.sp,
@@ -197,20 +203,11 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                SttProvider.entries.forEach { stt ->
+                                GeminiVoice.entries.forEach { voice ->
                                     FilterChip(
-                                        selected = uiState.sttProvider == stt,
-                                        onClick = { onSetSttProvider(stt) },
-                                        label = {
-                                            Text(
-                                                when (stt) {
-                                                    SttProvider.AUTO_HYBRID -> "Auto"
-                                                    SttProvider.GROQ_WHISPER -> "Groq v3"
-                                                    SttProvider.ANDROID_SPEECH -> "Google"
-                                                },
-                                                style = MaterialTheme.typography.labelSmall,
-                                            )
-                                        },
+                                        selected = uiState.geminiVoice == voice,
+                                        onClick = { onSetGeminiVoice(voice) },
+                                        label = { Text(voice.label, style = MaterialTheme.typography.labelSmall) },
                                     )
                                 }
                             }
@@ -236,14 +233,14 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text("Speak replies automatically", style = MaterialTheme.typography.bodyMedium)
+                                Text("Speak chat replies via Gemini Live", style = MaterialTheme.typography.bodyMedium)
                                 AnshSwitch(checked = uiState.speakReplies, onCheckedChange = onSetSpeakReplies)
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = onTestVoice) {
                                     Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Test TTS")
+                                    Text("Test Live")
                                 }
                                 OutlinedButton(onClick = onOpenDiagnostics) { Text("Diagnostics") }
                                 if (!uiState.permissions.microphone) {
@@ -393,6 +390,34 @@ fun SettingsScreen(
                             }
                         }
                     }
+                }
+            }
+
+            // SUPPORT
+            item(key = "sec-support") { AnshSectionLabel("Support") }
+            item(key = "grp-support") {
+                GroupedCard {
+                    SettingsRow(
+                        icon = Icons.Rounded.BugReport,
+                        iconTint = AnshAmber,
+                        iconBg = AnshAmberDim,
+                        title = "Bug & Support",
+                        subtitle = if (BuildConfig.ANSH_SUPPORT_EMAIL.isNotBlank()) {
+                            "Email ${BuildConfig.ANSH_SUPPORT_EMAIL}"
+                        } else {
+                            "Report a bug or contact us on ansh-ai.page.gd"
+                        },
+                        onClick = onBugSupport,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+                    SettingsRow(
+                        icon = Icons.Rounded.ContentCopy,
+                        iconTint = AnshLavender,
+                        iconBg = AnshLavenderDim,
+                        title = "Copy debug info",
+                        subtitle = "Copy version, OS & device summary (no keys)",
+                        onClick = onCopyDiagnostics,
+                    )
                 }
             }
 

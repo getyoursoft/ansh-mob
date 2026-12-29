@@ -23,7 +23,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.fragment.app.FragmentActivity
@@ -34,6 +36,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.ansh.ai.core.components.AnshBottomBar
+import com.ansh.ai.core.components.AnshSplashScreen
+import com.ansh.ai.data.auth.AuthStatus
 import com.ansh.ai.features.artifacts.ArtifactsScreen
 import com.ansh.ai.features.auth.AuthScreen
 import com.ansh.ai.features.automation.AutomationScreen
@@ -71,11 +75,43 @@ fun AnshNavHost(
     val snackbarHostState = remember { SnackbarHostState() }
     val activity = LocalContext.current as? Activity
     val fragmentActivity = activity as? FragmentActivity
+    var splashDone by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { msg ->
             snackbarHostState.showSnackbar(msg)
         }
+    }
+
+    // 1. Show smooth 1.0-second GPU-composited splash animation on cold launch.
+    if (!splashDone) {
+        AnshSplashScreen(onFinished = { splashDone = true })
+        return
+    }
+
+    // 2. Login-first gate: if user isn't signed in (or session is still restoring),
+    //    show AuthScreen cleanly with NO back button before entering Home.
+    if (authState.status != AuthStatus.SIGNED_IN) {
+        Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+        ) { gatePadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = gatePadding.calculateBottomPadding()),
+            ) {
+                AuthScreen(
+                    authState = authState,
+                    onBack = null,
+                    onContinueWithGoogle = { viewModel.signInWithGoogle(activity) },
+                    onRetryRestore = viewModel::restoreAuthSession,
+                    onLogout = { viewModel.logout(activity) },
+                    onLogoutAll = { viewModel.logoutAll(activity) },
+                )
+            }
+        }
+        return
     }
 
     LaunchedEffect(initialRoute) {
@@ -183,6 +219,7 @@ fun AnshNavHost(
                             if (!uiState.permissions.microphone) onRequestMicPermission()
                             else viewModel.toggleVoiceListening()
                         },
+                        onRequestMicPermission = onRequestMicPermission,
                         onQuickTimer = { viewModel.openQuickTimer(15) },
                         onSendPrompt = { viewModel.sendMessage(it) },
                     )
@@ -200,6 +237,7 @@ fun AnshNavHost(
                         onToggleMute = viewModel::toggleMute,
                         onTestVoice = viewModel::testVoice,
                         onSelectLanguage = viewModel::setSpeechLanguage,
+                        onOpenSettings = { navigateTo(AnshDestination.Settings) },
                     )
                 }
                 composable(AnshDestination.Chat.route) {
@@ -324,6 +362,7 @@ fun AnshNavHost(
                         onSetThemeMode = viewModel::setThemeMode,
                         onSetDynamicColor = viewModel::setDynamicColor,
                         onSetLanguage = viewModel::setSpeechLanguage,
+                        onSetGeminiVoice = viewModel::setGeminiVoice,
                         onSetSttProvider = viewModel::setSttProvider,
                         onSetSpeakReplies = viewModel::setSpeakReplies,
                         onSetNotificationsEnabled = viewModel::setNotificationsEnabled,
@@ -341,6 +380,8 @@ fun AnshNavHost(
                         onInstallUpdate = { activity?.let { viewModel.installUpdate(it) } },
                         onOpenAppDetails = viewModel::openAppDetailsSettings,
                         onOpenDevices = { navigateTo(AnshDestination.Devices) },
+                        onBugSupport = { viewModel.openBugSupport(activity) },
+                        onCopyDiagnostics = viewModel::copySupportDiagnostics,
                     )
                 }
             }

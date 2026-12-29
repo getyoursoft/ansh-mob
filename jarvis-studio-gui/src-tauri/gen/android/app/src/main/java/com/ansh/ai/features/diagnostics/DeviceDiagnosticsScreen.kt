@@ -198,12 +198,12 @@ fun DeviceDiagnosticsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    CapabilityPill("On-device STT", active = uiState.permissions.microphone)
+                    CapabilityPill("Gemini Live", active = uiState.providers.any { it.secretName == "geminiKey" && it.configured })
+                    CapabilityPill("Microphone", active = uiState.permissions.microphone)
                     CapabilityPill("CameraX", active = uiState.permissions.camera)
                     CapabilityPill("OCR", active = true)
                     CapabilityPill("Keystore", active = true)
-                    CapabilityPill("Biometrics", active = !uiState.permissions.biometricStatus.contains("none", ignoreCase = true))
-                    CapabilityPill("TTS", active = true)
+                    CapabilityPill("Biometrics", active = uiState.permissions.biometricAvailable)
                 }
             }
 
@@ -214,7 +214,7 @@ fun DeviceDiagnosticsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     OutlinedButton(onClick = onTestVoice, modifier = Modifier.weight(1f)) {
-                        Text("Test TTS")
+                        Text("Test Live")
                     }
                     OutlinedButton(onClick = onTestBiometric, modifier = Modifier.weight(1f)) {
                         Text("Biometric")

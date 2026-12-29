@@ -20,9 +20,12 @@ class AuthRepository(context: Context) {
 
     private val configured: Boolean = google.isConfigured() && api.isConfigured()
 
+    private val hasStoredSession: Boolean =
+        !store.readAccessToken().isNullOrBlank() || !store.readRefreshToken().isNullOrBlank()
+
     private val _state = MutableStateFlow(
         AuthUiState(
-            status = AuthStatus.SIGNED_OUT,
+            status = if (hasStoredSession) AuthStatus.RESTORING else AuthStatus.SIGNED_OUT,
             user = store.readCachedUser(),
             isConfigured = configured,
         ),

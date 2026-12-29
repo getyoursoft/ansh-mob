@@ -4,6 +4,7 @@ import android.content.Context
 import com.ansh.ai.data.models.AnshThemeMode
 import com.ansh.ai.data.models.ArtifactItem
 import com.ansh.ai.data.models.ChatMessage
+import com.ansh.ai.data.models.GeminiVoice
 import com.ansh.ai.data.models.MemoryEntry
 import com.ansh.ai.data.models.MessageRole
 import com.ansh.ai.data.models.SpeechLanguage
@@ -49,6 +50,10 @@ class AnshPreferences(context: Context) {
     var speechLanguage: SpeechLanguage
         get() = SpeechLanguage.fromCode(prefs.getString(KEY_SPEECH_LANG, SpeechLanguage.HINGLISH.code))
         set(value) { prefs.edit().putString(KEY_SPEECH_LANG, value.code).apply() }
+
+    var geminiVoice: GeminiVoice
+        get() = GeminiVoice.fromName(prefs.getString(KEY_GEMINI_VOICE, GeminiVoice.CHARON.voiceName))
+        set(value) { prefs.edit().putString(KEY_GEMINI_VOICE, value.voiceName).apply() }
 
     var speakReplies: Boolean
         get() = prefs.getBoolean(KEY_SPEAK_REPLIES, true)
@@ -170,6 +175,7 @@ class AnshPreferences(context: Context) {
         private const val KEY_DYNAMIC_COLOR = "dynamic_color"
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_SPEECH_LANG = "speech_language"
+        private const val KEY_GEMINI_VOICE = "gemini_voice"
         private const val KEY_SPEAK_REPLIES = "speak_replies"
         private const val KEY_NOTIFICATIONS = "notifications_enabled"
         private const val KEY_STT_PROVIDER = "stt_provider"

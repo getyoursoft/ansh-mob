@@ -1,0 +1,15 @@
+{
+  "versionName": "1.0.0",
+  "title": "ANSH 1.0.0",
+  "features": [
+    { "id": "native-ui-v1", "title": "Native Kotlin + Jetpack Compose UI across all 13 screens" },
+    { "id": "gemini-live-v1", "title": "Pure Gemini Live native audio voice (Charon default)" },
+    { "id": "splash-login-v1", "title": "Smooth 1-second splash screen and Google login-first gate" },
+    { "id": "quick-setup-v1", "title": "1-tap Quick Setup and personalized greeting" },
+    { "id": "support-v1", "title": "Email Bug & Support (mastgamerz37@gmail.com)" }
+  ],
+  "fixes": [
+    { "id": "react-removed-v1", "title": "Completely removed legacy React/Vite frontend" },
+    { "id": "speed-v1", "title": "Cached device info & throttled Dynamic Island updates" }
+  ]
+}
