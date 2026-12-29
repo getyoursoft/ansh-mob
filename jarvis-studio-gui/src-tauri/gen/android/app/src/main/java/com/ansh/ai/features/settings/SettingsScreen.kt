@@ -1,8 +1,13 @@
 package com.ansh.ai.features.settings
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,23 +18,33 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,22 +54,33 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ansh.ai.BuildConfig
+import com.ansh.ai.core.components.AnshIconBadge
 import com.ansh.ai.core.components.AnshSectionLabel
 import com.ansh.ai.core.components.AnshStatusChip
-import com.ansh.ai.core.components.AnshSurfaceCard
 import com.ansh.ai.core.components.AnshTopBar
-import com.ansh.ai.data.models.AnshThemeMode
+import com.ansh.ai.core.theme.AnshAmber
+import com.ansh.ai.core.theme.AnshAmberDim
+import com.ansh.ai.core.theme.AnshLavender
+import com.ansh.ai.core.theme.AnshLavenderDim
 import com.ansh.ai.data.auth.AuthStatus
 import com.ansh.ai.data.auth.AuthUiState
+import com.ansh.ai.data.models.AnshThemeMode
 import com.ansh.ai.data.models.AnshUiState
 import com.ansh.ai.data.models.ProviderKeySpec
 import com.ansh.ai.data.models.SpeechLanguage
 import com.ansh.ai.data.models.SttProvider
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     uiState: AnshUiState,
@@ -82,270 +108,289 @@ fun SettingsScreen(
     onOpenAppDetails: () -> Unit,
     onOpenDevices: () -> Unit,
 ) {
+    var voiceExpanded by remember { mutableStateOf(false) }
+    var keysExpanded by remember { mutableStateOf(false) }
+    var updatesExpanded by remember { mutableStateOf(false) }
+
+    val configuredCount = remember(uiState.providers) { uiState.providers.count { it.configured } }
+
     Column(modifier = Modifier.fillMaxSize()) {
         AnshTopBar(
             title = "Settings",
-            subtitle = "ANSH ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+            subtitle = "Make ANSH work the way you do.",
+            breadcrumb = "PREFERENCES",
             onBack = onBack,
         )
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            item(key = "sec-account") { AnshSectionLabel("Account (Google OAuth 2.0)") }
-            item(key = "account-card") {
-                AnshSurfaceCard(onClick = onOpenAccount) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (authState.status == AuthStatus.SIGNED_IN && authState.user != null) {
-                                    authState.user.displayName
-                                } else {
-                                    "ANSH Account"
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Text(
-                                text = if (authState.status == AuthStatus.SIGNED_IN && authState.user?.email != null) {
-                                    authState.user.email
-                                } else {
-                                    "Sign in with Google to sync & manage sessions"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        AnshStatusChip(
-                            label = if (authState.status == AuthStatus.SIGNED_IN) "Signed in" else "Sign in",
-                            active = authState.status == AuthStatus.SIGNED_IN,
-                        )
-                    }
-                }
-            }
-
-            item(key = "sec-voice") { AnshSectionLabel("Voice & Language") }
-            item(key = "voice-card") {
-                AnshSurfaceCard {
-                    Text("Conversation language", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        listOf(
-                            SpeechLanguage.HINGLISH,
-                            SpeechLanguage.HINDI,
-                            SpeechLanguage.ENGLISH_IN,
-                        ).forEach { lang ->
-                            FilterChip(
-                                selected = uiState.speechLanguage == lang,
-                                onClick = { onSetLanguage(lang) },
-                                label = { Text(lang.label, style = MaterialTheme.typography.labelSmall) },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text("Speech recognition provider", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        SttProvider.entries.forEach { stt ->
-                            FilterChip(
-                                selected = uiState.sttProvider == stt,
-                                onClick = { onSetSttProvider(stt) },
-                                label = {
-                                    Text(
-                                        text = when (stt) {
-                                            SttProvider.AUTO_HYBRID -> "Auto"
-                                            SttProvider.GROQ_WHISPER -> "Groq v3"
-                                            SttProvider.ANDROID_SPEECH -> "Google"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                    )
-                                },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Speak replies automatically", style = MaterialTheme.typography.bodyMedium)
-                        Switch(checked = uiState.speakReplies, onCheckedChange = onSetSpeakReplies)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onTestVoice) {
-                            Icon(Icons.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Test TTS")
-                        }
-                        OutlinedButton(onClick = onOpenDiagnostics) {
-                            Text("Diagnostics")
-                        }
-                    }
-                }
-            }
-
-            item(key = "sec-security") { AnshSectionLabel("Security & Biometrics") }
-            item(key = "security-card") {
-                AnshSurfaceCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Biometric lock for high-risk actions", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                uiState.permissions.biometricStatus,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = uiState.biometricLockEnabled,
-                            onCheckedChange = onSetBiometricLock,
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = onTestBiometric) {
-                        Text("Verify fingerprint / PIN")
-                    }
-                }
-            }
-
-            item(key = "sec-appearance") { AnshSectionLabel("Appearance & Dynamic Color") }
-            item(key = "appearance-card") {
-                AnshSurfaceCard {
-                    Text("Theme", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AnshThemeMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = uiState.themeMode == mode,
-                                onClick = { onSetThemeMode(mode) },
-                                label = { Text(mode.label) },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Material You Dynamic Color", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                    "Follows your Android wallpaper palette."
-                                } else {
-                                    "Requires Android 12+; uses ANSH palette."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = uiState.dynamicColor,
-                            onCheckedChange = onSetDynamicColor,
-                        )
-                    }
-                }
-            }
-
-            item(key = "sec-keys") { AnshSectionLabel("API Keys (Android Keystore AES-256-GCM)") }
-            items(items = uiState.providers, key = { it.secretName }) { spec ->
-                ApiKeyCard(
-                    spec = spec,
-                    onSave = { value -> onSaveApiKey(spec.secretName, value) },
-                    onDelete = { onDeleteApiKey(spec.secretName) },
-                )
-            }
-
-            item(key = "sec-notif") { AnshSectionLabel("Notifications & Permissions") }
-            item(key = "notif-card") {
-                AnshSurfaceCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Assistant notifications", style = MaterialTheme.typography.bodyMedium)
-                        Switch(checked = uiState.notificationsEnabled, onCheckedChange = onSetNotificationsEnabled)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AnshStatusChip("Mic ${if (uiState.permissions.microphone) "On" else "Off"}", uiState.permissions.microphone)
-                        AnshStatusChip("Alerts ${if (uiState.permissions.notifications) "On" else "Off"}", uiState.permissions.notifications)
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!uiState.permissions.microphone) {
-                            OutlinedButton(onClick = onRequestMicPermission) { Text("Allow Mic") }
-                        }
-                        if (!uiState.permissions.notifications) {
-                            OutlinedButton(onClick = onRequestNotificationPermission) { Text("Allow Alerts") }
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onTestReplyNotification) {
-                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Verify reply")
-                        }
-                        OutlinedButton(onClick = onTestProgressNotification) {
-                            Text("Verify progress")
-                        }
-                    }
-                }
-            }
-
-            item(key = "sec-updates") { AnshSectionLabel("Updates & Host Mode") }
-            item(key = "updates-card") {
-                AnshSurfaceCard {
-                    Text("Signed GitHub Releases updater", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = buildString {
-                            append("Status: ${uiState.update.phase}")
-                            uiState.update.latestVersion?.let { append(" · v$it") }
-                            uiState.update.error?.let { append(" · $it") }
+            // ACCOUNT
+            item(key = "sec-account") { AnshSectionLabel("Account") }
+            item(key = "grp-account") {
+                GroupedCard {
+                    val signedIn = authState.status == AuthStatus.SIGNED_IN && authState.user != null
+                    SettingsRow(
+                        icon = Icons.Rounded.Person,
+                        iconTint = AnshAmber,
+                        iconBg = AnshAmberDim,
+                        title = "Google account",
+                        subtitle = if (signedIn) {
+                            "${authState.user!!.displayName}  ·  ${authState.user.email.orEmpty().ifBlank { "Connected" }}"
+                        } else {
+                            "Sign in with Google to sync & protect sessions"
                         },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = onOpenAccount,
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onCheckUpdates) {
-                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Check updates")
-                        }
-                        if (uiState.update.phase == "ready" && uiState.update.releaseId != null) {
-                            OutlinedButton(onClick = onInstallUpdate) { Text("Install") }
+                }
+            }
+
+            // ASSISTANT & APPEARANCE
+            item(key = "sec-assistant") { AnshSectionLabel("Assistant & Appearance") }
+            item(key = "grp-assistant") {
+                GroupedCard {
+                    SettingsRow(
+                        icon = Icons.Rounded.Mic,
+                        iconTint = AnshLavender,
+                        iconBg = AnshLavenderDim,
+                        title = "Voice & STT",
+                        subtitle = "${uiState.speechLanguage.label}  ·  ${uiState.sttProvider.label}",
+                        expanded = voiceExpanded,
+                        onClick = { voiceExpanded = !voiceExpanded },
+                    )
+                    AnimatedVisibility(visible = voiceExpanded) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                "CONVERSATION LANGUAGE",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    letterSpacing = 1.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    SpeechLanguage.HINGLISH,
+                                    SpeechLanguage.HINDI,
+                                    SpeechLanguage.ENGLISH_IN,
+                                ).forEach { lang ->
+                                    FilterChip(
+                                        selected = uiState.speechLanguage == lang,
+                                        onClick = { onSetLanguage(lang) },
+                                        label = { Text(lang.label, style = MaterialTheme.typography.labelSmall) },
+                                    )
+                                }
+                            }
+                            Text(
+                                "RECOGNITION PROVIDER",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    letterSpacing = 1.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SttProvider.entries.forEach { stt ->
+                                    FilterChip(
+                                        selected = uiState.sttProvider == stt,
+                                        onClick = { onSetSttProvider(stt) },
+                                        label = {
+                                            Text(
+                                                when (stt) {
+                                                    SttProvider.AUTO_HYBRID -> "Auto"
+                                                    SttProvider.GROQ_WHISPER -> "Groq v3"
+                                                    SttProvider.ANDROID_SPEECH -> "Google"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                            Text(
+                                "THEME MODE",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    letterSpacing = 1.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AnshThemeMode.entries.forEach { mode ->
+                                    FilterChip(
+                                        selected = uiState.themeMode == mode,
+                                        onClick = { onSetThemeMode(mode) },
+                                        label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) },
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Speak replies automatically", style = MaterialTheme.typography.bodyMedium)
+                                AnshSwitch(checked = uiState.speakReplies, onCheckedChange = onSetSpeakReplies)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = onTestVoice) {
+                                    Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Test TTS")
+                                }
+                                OutlinedButton(onClick = onOpenDiagnostics) { Text("Diagnostics") }
+                                if (!uiState.permissions.microphone) {
+                                    OutlinedButton(onClick = onRequestMicPermission) { Text("Allow Mic") }
+                                }
+                            }
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onOpenAppDetails) { Text("App info") }
-                        OutlinedButton(onClick = onOpenDevices) {
-                            Icon(Icons.Rounded.Devices, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("PC & TV")
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+
+                    SettingsSwitchRow(
+                        icon = Icons.Rounded.Palette,
+                        iconTint = AnshLavender,
+                        iconBg = AnshLavenderDim,
+                        title = "Dynamic Color",
+                        subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            "Use your wallpaper palette"
+                        } else {
+                            "Requires Android 12+"
+                        },
+                        checked = uiState.dynamicColor,
+                        onCheckedChange = onSetDynamicColor,
+                    )
+                }
+            }
+
+            // SECURITY & UPDATES
+            item(key = "sec-security") { AnshSectionLabel("Security & Updates") }
+            item(key = "grp-security") {
+                GroupedCard {
+                    SettingsSwitchRow(
+                        icon = Icons.Rounded.Lock,
+                        iconTint = AnshLavender,
+                        iconBg = AnshLavenderDim,
+                        title = "Biometrics",
+                        subtitle = "Require fingerprint for sensitive actions",
+                        checked = uiState.biometricLockEnabled,
+                        onCheckedChange = onSetBiometricLock,
+                        onClick = onTestBiometric,
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+
+                    SettingsRow(
+                        icon = Icons.Rounded.Key,
+                        iconTint = AnshLavender,
+                        iconBg = AnshLavenderDim,
+                        title = "Keystore API keys",
+                        subtitle = "Stored in Android Keystore  ·  $configuredCount/${uiState.providers.size} set",
+                        expanded = keysExpanded,
+                        onClick = { keysExpanded = !keysExpanded },
+                    )
+                    AnimatedVisibility(visible = keysExpanded) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            uiState.providers.forEach { spec ->
+                                ApiKeyEditor(
+                                    spec = spec,
+                                    onSave = { value -> onSaveApiKey(spec.secretName, value) },
+                                    onDelete = { onDeleteApiKey(spec.secretName) },
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+
+                    SettingsRow(
+                        icon = Icons.Rounded.Download,
+                        iconTint = AnshLavender,
+                        iconBg = AnshLavenderDim,
+                        title = "Updates",
+                        subtitle = buildString {
+                            append("ANSH ${BuildConfig.VERSION_NAME}  ·  ")
+                            append(
+                                when {
+                                    uiState.update.phase == "ready" && uiState.update.latestVersion != null ->
+                                        "v${uiState.update.latestVersion} ready"
+                                    uiState.update.phase == "checking" -> "Checking..."
+                                    uiState.update.error != null -> "Check failed"
+                                    else -> "You're up to date"
+                                },
+                            )
+                        },
+                        expanded = updatesExpanded,
+                        onClick = { updatesExpanded = !updatesExpanded },
+                    )
+                    AnimatedVisibility(visible = updatesExpanded) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Assistant notifications", style = MaterialTheme.typography.bodyMedium)
+                                AnshSwitch(
+                                    checked = uiState.notificationsEnabled,
+                                    onCheckedChange = onSetNotificationsEnabled,
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AnshStatusChip(
+                                    label = if (uiState.permissions.microphone) "Mic On" else "Mic Off",
+                                    active = uiState.permissions.microphone,
+                                )
+                                AnshStatusChip(
+                                    label = if (uiState.permissions.notifications) "Alerts On" else "Alerts Off",
+                                    active = uiState.permissions.notifications,
+                                )
+                                if (!uiState.permissions.notifications) {
+                                    OutlinedButton(onClick = onRequestNotificationPermission) { Text("Allow Alerts") }
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Button(onClick = onCheckUpdates) { Text("Check updates") }
+                                if (uiState.update.phase == "ready" && uiState.update.releaseId != null) {
+                                    OutlinedButton(onClick = onInstallUpdate) { Text("Install") }
+                                }
+                                OutlinedButton(onClick = onTestReplyNotification) {
+                                    Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Verify reply")
+                                }
+                                OutlinedButton(onClick = onTestProgressNotification) { Text("Verify progress") }
+                                OutlinedButton(onClick = onOpenDevices) {
+                                    Icon(Icons.Rounded.Devices, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("PC & TV")
+                                }
+                                OutlinedButton(onClick = onOpenAppDetails) { Text("App info") }
+                            }
+                            uiState.update.error?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
                 }
@@ -355,18 +400,21 @@ fun SettingsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .padding(top = 6.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = "ANSH Native · v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "ANDROID  ·  BUILD ${BuildConfig.VERSION_CODE}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 1.4.sp,
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        text = "Built by Anshu Dubey",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = "ANSH ${BuildConfig.VERSION_NAME}  ·  Built by Anshu Dubey",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                     )
                 }
             }
@@ -375,7 +423,126 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun ApiKeyCard(
+private fun GroupedCard(content: @Composable () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SettingsRow(
+    icon: ImageVector,
+    iconTint: Color,
+    iconBg: Color,
+    title: String,
+    subtitle: String,
+    expanded: Boolean? = null,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        AnshIconBadge(icon = icon, tint = iconTint, containerColor = iconBg, size = 40.dp, iconSize = 20.dp)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            imageVector = if (expanded == true) Icons.Rounded.ExpandLess else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    icon: ImageVector,
+    iconTint: Color,
+    iconBg: Color,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    onClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        AnshIconBadge(icon = icon, tint = iconTint, containerColor = iconBg, size = 40.dp, iconSize = 20.dp)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        AnshSwitch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun AnshSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = MaterialTheme.colorScheme.primary,
+            checkedTrackColor = MaterialTheme.colorScheme.primaryContainer,
+            checkedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+            uncheckedThumbColor = Color(0xFFB5BCC8),
+            uncheckedTrackColor = Color(0xFF282C35),
+            uncheckedBorderColor = Color(0xFF3E4450),
+        ),
+    )
+}
+
+@Composable
+private fun ApiKeyEditor(
     spec: ProviderKeySpec,
     onSave: (String) -> Unit,
     onDelete: () -> Unit,
@@ -383,54 +550,61 @@ private fun ApiKeyCard(
     var input by remember { mutableStateOf("") }
     var visible by remember { mutableStateOf(false) }
 
-    AnshSurfaceCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(spec.displayName, style = MaterialTheme.typography.titleMedium)
-                Text(spec.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xFF121418),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(spec.displayName, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold))
+                    Text(spec.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                AnshStatusChip(label = if (spec.configured) "Set" else "Empty", active = spec.configured)
             }
-            AnshStatusChip(
-                label = if (spec.configured) "Configured" else "Empty",
-                active = spec.configured,
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                placeholder = { Text(if (spec.configured) "Replace stored key..." else "Paste API key...") },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    IconButton(onClick = { visible = !visible }) {
-                        Icon(
-                            imageVector = if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                            contentDescription = if (visible) "Hide key" else "Show key",
-                        )
-                    }
-                },
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            Button(
-                onClick = {
-                    if (input.isNotBlank()) {
-                        onSave(input)
-                        input = ""
-                    }
-                },
-                enabled = input.isNotBlank(),
-            ) { Text("Save") }
-        }
-        if (spec.configured) {
-            TextButton(onClick = onDelete) {
-                Text("Remove key", color = MaterialTheme.colorScheme.error)
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    placeholder = { Text(if (spec.configured) "Replace stored key..." else "Paste API key...") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    trailingIcon = {
+                        IconButton(onClick = { visible = !visible }) {
+                            Icon(
+                                imageVector = if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (visible) "Hide key" else "Show key",
+                            )
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        if (input.isNotBlank()) {
+                            onSave(input)
+                            input = ""
+                        }
+                    },
+                    enabled = input.isNotBlank(),
+                ) { Text("Save") }
+            }
+            if (spec.configured) {
+                TextButton(onClick = onDelete) {
+                    Text("Remove key", color = MaterialTheme.colorScheme.error)
+                }
             }
         }
     }

@@ -1,7 +1,12 @@
 package com.ansh.ai.features.automation
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,28 +18,58 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.CastConnected
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Dock
+import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ansh.ai.core.components.AnshIconBadge
 import com.ansh.ai.core.components.AnshSectionLabel
-import com.ansh.ai.core.components.AnshStatusChip
 import com.ansh.ai.core.components.AnshSurfaceCard
 import com.ansh.ai.core.components.AnshTopBar
+import com.ansh.ai.core.theme.AnshAmber
+import com.ansh.ai.core.theme.AnshAmberDim
+import com.ansh.ai.core.theme.AnshError
+import com.ansh.ai.core.theme.AnshErrorBorderDark
+import com.ansh.ai.core.theme.AnshErrorContainerDark
+import com.ansh.ai.core.theme.AnshLavender
+import com.ansh.ai.core.theme.AnshLavenderDim
+import com.ansh.ai.core.theme.AnshSuccess
+import com.ansh.ai.core.theme.AnshSuccessDim
 import com.ansh.ai.data.models.AnshUiState
 import com.ansh.ai.data.models.ScreenShareState
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AutomationScreen(
     uiState: AnshUiState,
@@ -55,237 +90,381 @@ fun AutomationScreen(
     onOpenNotificationListener: () -> Unit,
     onOpenDevices: () -> Unit,
 ) {
+    var torchOn by remember { mutableStateOf(false) }
+    var moreOpen by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding(),
     ) {
         AnshTopBar(
-            title = "Island & Device Control",
-            subtitle = if (uiState.rustAvailable) "Rust core active (${uiState.rustLastMicros} µs)" else "Native bridge ready",
+            title = "Automation",
+            subtitle = "Control what ANSH can do on this device.",
+            breadcrumb = "ISLAND & SCREEN",
             onBack = onBack,
-            trailing = {
-                IconButton(onClick = onRefresh) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh status")
-                }
-            },
         )
 
         LazyColumn(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            // Red-tinted Emergency STOP card matching Figma 09
             item(key = "stop") {
-                Button(
+                Surface(
                     onClick = onEmergencyStop,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.error,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    color = AnshErrorContainerDark,
+                    border = BorderStroke(1.dp, AnshErrorBorderDark),
                 ) {
-                    Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Emergency STOP (Voice, Screen & Actions)")
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        AnshIconBadge(
+                            icon = Icons.Rounded.Stop,
+                            tint = AnshError,
+                            containerColor = AnshError.copy(alpha = 0.16f),
+                            size = 42.dp,
+                            iconSize = 20.dp,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Emergency STOP",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = AnshError,
+                            )
+                            Text(
+                                text = "End all active automations",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFD99A9D),
+                            )
+                        }
+                    }
                 }
             }
 
-            item(key = "screen-share-header") { AnshSectionLabel("Screen sharing & Camera vision") }
+            // Screen share card with switch
             item(key = "screen-share-card") {
-                AnshSurfaceCard {
+                AnshSurfaceCard(contentPadding = 16.dp) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("MediaProjection screen share", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "Explicit system consent with persistent Stop notification. Captures a single frame only when you tap Analyze.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        AnshStatusChip(
-                            label = if (screenShareState.isSharing) "Sharing" else "Off",
-                            active = screenShareState.isSharing,
+                        AnshIconBadge(
+                            icon = Icons.Rounded.CastConnected,
+                            tint = AnshLavender,
+                            containerColor = AnshLavenderDim,
+                            size = 40.dp,
+                            iconSize = 20.dp,
                         )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!screenShareState.isSharing) {
-                            Button(onClick = onRequestScreenShare) { Text("Start Sharing") }
-                        } else {
-                            Button(onClick = onAnalyzeScreen) { Text("Analyze Screen") }
-                            OutlinedButton(onClick = onStopScreenShare) { Text("Stop") }
-                        }
-                        OutlinedButton(onClick = onOpenCamera) { Text("Camera") }
-                    }
-                    if (screenShareState.lastSummary.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(screenShareState.lastSummary, style = MaterialTheme.typography.bodySmall)
-                    }
-                    screenShareState.error?.let {
-                        Spacer(Modifier.height(4.dp))
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
-
-            item(key = "quick-device-header") { AnshSectionLabel("Verified device actions") }
-            item(key = "quick-device-card") {
-                AnshSurfaceCard {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { onRunTool("flashlight_on") }, modifier = Modifier.weight(1f)) {
-                            Text("Torch On")
-                        }
-                        OutlinedButton(onClick = { onRunTool("flashlight_off") }, modifier = Modifier.weight(1f)) {
-                            Text("Torch Off")
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { onRunTool("media_play_pause") }, modifier = Modifier.weight(1f)) {
-                            Text("Play/Pause")
-                        }
-                        OutlinedButton(onClick = { onRunTool("dnd_on") }, modifier = Modifier.weight(1f)) {
-                            Text("DND (Confirm)")
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { onRunTool("open_wifi_settings") }, modifier = Modifier.weight(1f)) {
-                            Text("Wi-Fi Panel")
-                        }
-                        OutlinedButton(onClick = { onRunTool("lock_screen") }, modifier = Modifier.weight(1f)) {
-                            Text("Lock (Confirm)")
-                        }
-                    }
-                }
-            }
-
-            item(key = "island-header") { AnshSectionLabel("Dynamic Island overlay") }
-            item(key = "island-card") {
-                AnshSurfaceCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Preview cross-app island", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "Shows the native top overlay whenever ANSH moves to the background.",
+                                text = "Screen share",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = if (screenShareState.isSharing) "Sharing · Tap Analyze below" else "Off  ·  Ask before sharing",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Spacer(Modifier.width(10.dp))
                         Switch(
-                            checked = uiState.dynamicIslandPreview,
-                            onCheckedChange = onToggleIslandPreview,
+                            checked = screenShareState.isSharing,
+                            onCheckedChange = { enable ->
+                                if (enable) onRequestScreenShare() else onStopScreenShare()
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.primary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primaryContainer,
+                                checkedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                uncheckedThumbColor = Color(0xFFB5BCC8),
+                                uncheckedTrackColor = Color(0xFF282C35),
+                                uncheckedBorderColor = Color(0xFF3E4450),
+                            ),
+                        )
+                    }
+
+                    AnimatedVisibility(visible = screenShareState.isSharing || screenShareState.lastSummary.isNotBlank() || screenShareState.error != null) {
+                        Column(modifier = Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (screenShareState.isSharing) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = onAnalyzeScreen) { Text("Analyze Screen") }
+                                    OutlinedButton(onClick = onStopScreenShare) { Text("Stop") }
+                                }
+                            }
+                            if (screenShareState.lastSummary.isNotBlank()) {
+                                Text(screenShareState.lastSummary, style = MaterialTheme.typography.bodySmall)
+                            }
+                            screenShareState.error?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = AnshError)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3-column Device Controls square grid matching Figma 09
+            item(key = "device-controls-header") { AnshSectionLabel("Device controls") }
+            item(key = "device-controls-grid") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    DeviceSquareTile(
+                        icon = Icons.Rounded.FlashlightOn,
+                        label = if (torchOn) "Torch On" else "Torch",
+                        active = torchOn,
+                        onClick = {
+                            torchOn = !torchOn
+                            onRunTool(if (torchOn) "flashlight_on" else "flashlight_off")
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    DeviceSquareTile(
+                        icon = Icons.Rounded.DarkMode,
+                        label = "DND",
+                        active = false,
+                        onClick = { onRunTool("dnd_on") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    DeviceSquareTile(
+                        icon = Icons.Rounded.Lock,
+                        label = "Lock",
+                        active = false,
+                        onClick = { onRunTool("lock_screen") },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            // Grouped Dynamic Island + Accessibility service card
+            item(key = "grouped-services") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            AnshIconBadge(
+                                icon = Icons.Rounded.Dock,
+                                tint = AnshAmber,
+                                containerColor = AnshAmberDim,
+                                size = 40.dp,
+                                iconSize = 20.dp,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Dynamic Island",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "Show ongoing activity near the status bar",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Switch(
+                                checked = uiState.dynamicIslandPreview,
+                                onCheckedChange = onToggleIslandPreview,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MaterialTheme.colorScheme.primary,
+                                    checkedTrackColor = MaterialTheme.colorScheme.primaryContainer,
+                                    checkedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                    uncheckedThumbColor = Color(0xFFB5BCC8),
+                                    uncheckedTrackColor = Color(0xFF282C35),
+                                    uncheckedBorderColor = Color(0xFF3E4450),
+                                ),
+                            )
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onOpenAccessibility)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            AnshIconBadge(
+                                icon = Icons.Rounded.AccessibilityNew,
+                                tint = AnshSuccess,
+                                containerColor = AnshSuccessDim,
+                                size = 40.dp,
+                                iconSize = 20.dp,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Accessibility service",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = if (uiState.permissions.accessibility) {
+                                        "Enabled  ·  Manage Android access"
+                                    } else {
+                                        "Off  ·  Manage Android access"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Local controls chip + toggle for secondary real permissions/tools
+            item(key = "local-chip") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = AnshSuccessDim,
+                        border = BorderStroke(1.dp, AnshSuccess.copy(alpha = 0.25f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Rounded.Check, contentDescription = null, tint = AnshSuccess, modifier = Modifier.size(14.dp))
+                            Text(
+                                text = "LOCAL CONTROLS ONLY",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    letterSpacing = 1.1.sp,
+                                ),
+                                color = AnshSuccess,
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = { moreOpen = !moreOpen },
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                    ) {
+                        Text(
+                            text = if (moreOpen) "Less" else "More tools",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                         )
                     }
                 }
             }
 
-            item(key = "services-header") { AnshSectionLabel("Accessibility & system integrations") }
-            item(key = "a11y") {
-                ServiceStatusRow(
-                    title = "Accessibility service",
-                    subtitle = "Optional user-enabled assistant navigation. Password fields & security screens are never collected.",
-                    enabled = uiState.permissions.accessibility,
-                    actionLabel = "Open settings",
-                    onAction = onOpenAccessibility,
-                    secondaryLabel = if (uiState.permissions.accessibility) "Read screen summary" else null,
-                    onSecondary = if (uiState.permissions.accessibility) onReadAccessibleSummary else null,
-                )
-            }
-            if (uiState.screenSummaryText.isNotBlank()) {
-                item(key = "a11y-summary") {
-                    AnshSurfaceCard {
-                        Text("Accessible screen summary (password fields excluded)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-                        Spacer(Modifier.height(4.dp))
-                        Text(uiState.screenSummaryText, style = MaterialTheme.typography.bodySmall)
+            item(key = "more-tools") {
+                AnimatedVisibility(visible = moreOpen) {
+                    AnshSurfaceCard(contentPadding = 14.dp) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(onClick = { onRunTool("media_play_pause") }) { Text("Play / Pause") }
+                            OutlinedButton(onClick = { onRunTool("open_wifi_settings") }) { Text("Wi-Fi Panel") }
+                            OutlinedButton(onClick = onOpenCamera) { Text("Camera Vision") }
+                            OutlinedButton(onClick = onOpenDevices) { Text("PC & TV") }
+                            if (uiState.permissions.accessibility) {
+                                OutlinedButton(onClick = onReadAccessibleSummary) { Text("Read Screen") }
+                            }
+                            OutlinedButton(onClick = onOpenOverlay) {
+                                Text(if (uiState.permissions.overlay) "Overlay: On" else "Overlay: Off")
+                            }
+                            OutlinedButton(onClick = onOpenNotificationListener) {
+                                Text(if (uiState.permissions.notificationListener) "Alerts Access: On" else "Alerts Access")
+                            }
+                            if (uiState.permissions.wakeWordRunning) {
+                                OutlinedButton(onClick = onStopWakeWord) { Text("Stop Wake-word") }
+                            }
+                            OutlinedButton(onClick = onRefresh) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Refresh")
+                            }
+                        }
+                        if (uiState.screenSummaryText.isNotBlank()) {
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = "Accessible screen summary (password fields excluded)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AnshLavender,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(uiState.screenSummaryText, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
-            }
-            item(key = "overlay") {
-                ServiceStatusRow(
-                    title = "Display over other apps",
-                    subtitle = "Fallback overlay when Accessibility is off.",
-                    enabled = uiState.permissions.overlay,
-                    actionLabel = "Open settings",
-                    onAction = onOpenOverlay,
-                )
-            }
-            item(key = "notif-listener") {
-                ServiceStatusRow(
-                    title = "Notification access",
-                    subtitle = "Read notifications and reply on request.",
-                    enabled = uiState.permissions.notificationListener,
-                    actionLabel = "Open settings",
-                    onAction = onOpenNotificationListener,
-                )
-            }
-            item(key = "wakeword") {
-                ServiceStatusRow(
-                    title = "Wake-word foreground service",
-                    subtitle = if (uiState.permissions.wakeWordRunning) {
-                        "Running (bundled ONNX matches 'Hey Jarvis' phonemes)."
-                    } else {
-                        "Stopped."
-                    },
-                    enabled = uiState.permissions.wakeWordRunning,
-                    actionLabel = if (uiState.permissions.wakeWordRunning) "Stop" else "App settings",
-                    onAction = if (uiState.permissions.wakeWordRunning) onStopWakeWord else onOpenOverlay,
-                )
-            }
-            item(key = "devices") {
-                ServiceStatusRow(
-                    title = "PC & Android TV",
-                    subtitle = "Scan Cast TVs, run Wi-Fi ADB remote keys, or send Wake-on-LAN to your PC.",
-                    enabled = uiState.tvHost.isNotBlank() || uiState.pcMac.isNotBlank(),
-                    actionLabel = "Open Devices",
-                    onAction = onOpenDevices,
-                )
             }
         }
     }
 }
 
 @Composable
-private fun ServiceStatusRow(
-    title: String,
-    subtitle: String,
-    enabled: Boolean,
-    actionLabel: String,
-    onAction: () -> Unit,
-    secondaryLabel: String? = null,
-    onSecondary: (() -> Unit)? = null,
+private fun DeviceSquareTile(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    AnshSurfaceCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = if (active) AnshAmberDim else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, if (active) AnshAmber.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier.height(104.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Spacer(Modifier.width(8.dp))
-            AnshStatusChip(label = if (enabled) "On" else "Off", active = enabled)
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onAction) { Text(actionLabel) }
-            if (secondaryLabel != null && onSecondary != null) {
-                OutlinedButton(onClick = onSecondary) { Text(secondaryLabel) }
-            }
+            AnshIconBadge(
+                icon = icon,
+                tint = AnshAmber,
+                containerColor = if (active) AnshAmber.copy(alpha = 0.24f) else AnshAmberDim,
+                size = 42.dp,
+                iconSize = 20.dp,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

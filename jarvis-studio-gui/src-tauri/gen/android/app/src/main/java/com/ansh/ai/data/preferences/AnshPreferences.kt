@@ -27,7 +27,7 @@ class AnshPreferences(context: Context) {
         set(value) { prefs.edit().putString(KEY_THEME_MODE, value.name).apply() }
 
     var dynamicColor: Boolean
-        get() = prefs.getBoolean(KEY_DYNAMIC_COLOR, true)
+        get() = prefs.getBoolean(KEY_DYNAMIC_COLOR, false)
         set(value) { prefs.edit().putBoolean(KEY_DYNAMIC_COLOR, value).apply() }
 
     var tvHost: String

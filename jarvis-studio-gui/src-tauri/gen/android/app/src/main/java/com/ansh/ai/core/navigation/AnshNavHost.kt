@@ -210,6 +210,8 @@ fun AnshNavHost(
                         onCopy = viewModel::copyText,
                         onSaveArtifact = viewModel::saveArtifact,
                         onOpenVoice = { navigateTo(AnshDestination.Voice) },
+                        onOpenArtifacts = { navigateTo(AnshDestination.Artifacts) },
+                        onOpenSettings = { navigateTo(AnshDestination.Settings) },
                     )
                 }
                 composable(AnshDestination.Memory.route) {
@@ -217,6 +219,7 @@ fun AnshNavHost(
                         uiState = uiState,
                         onAddMemory = viewModel::addMemory,
                         onDeleteMemory = viewModel::deleteMemory,
+                        onOpenSettings = { navigateTo(AnshDestination.Settings) },
                     )
                 }
                 composable(AnshDestination.Routines.route) {
@@ -227,6 +230,7 @@ fun AnshNavHost(
                         onOpenAlarms = viewModel::openClockAlarms,
                         onAddRoutine = viewModel::addRoutine,
                         onDeleteRoutine = viewModel::deleteRoutine,
+                        onOpenSettings = { navigateTo(AnshDestination.Settings) },
                     )
                 }
                 composable(AnshDestination.Standby.route) {

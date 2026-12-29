@@ -5,14 +5,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -21,14 +19,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Nightlight
-import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
@@ -45,12 +43,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.ansh.ai.core.components.AnshActionTile
-import com.ansh.ai.core.components.AnshBrandPill
-import com.ansh.ai.core.components.AnshSurfaceCard
+import androidx.compose.ui.unit.sp
+import com.ansh.ai.core.components.AnshBrandHeader
+import com.ansh.ai.core.components.AnshIconBadge
+import com.ansh.ai.core.components.AnshKicker
 import com.ansh.ai.core.components.AnshVoiceOrb
 import com.ansh.ai.core.navigation.AnshDestination
 import com.ansh.ai.data.models.AnshUiState
@@ -71,104 +73,89 @@ fun HomeScreen(
     val greeting = remember(uiState.userName) {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val part = when (hour) {
-            in 4..11 -> "Good morning"
-            in 12..16 -> "Good afternoon"
-            else -> "Good evening"
+            in 4..11 -> "Good morning,"
+            in 12..16 -> "Good afternoon,"
+            else -> "Good evening,"
         }
-        "$part, ${uiState.userName}"
+        "$part\n${uiState.userName}"
     }
-    val configuredCount = uiState.providers.count { it.configured }
+    val isActive = voiceState.state != VoiceState.IDLE
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding()
-            .displayCutoutPadding()
-            .imePadding()
-            .padding(horizontal = 20.dp),
+            .imePadding(),
     ) {
-        // Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            AnshBrandPill(active = voiceState.state != VoiceState.IDLE)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.size(44.dp),
-                ) {
-                    IconButton(onClick = { onNavigate(AnshDestination.Artifacts) }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Code,
-                            contentDescription = "Artifacts",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
+        AnshBrandHeader(
+            centerBadge = if (isActive) voiceState.state.label else "ONLINE",
+            centerBadgeActive = isActive,
+            onCenterBadgeClick = { onNavigate(AnshDestination.Standby) },
+            trailing = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        IconButton(onClick = { onNavigate(AnshDestination.Standby) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Nightlight,
+                                contentDescription = "Standby mode",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        IconButton(onClick = { onNavigate(AnshDestination.Settings) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "Settings",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.size(44.dp),
-                ) {
-                    IconButton(onClick = { onNavigate(AnshDestination.Standby) }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Nightlight,
-                            contentDescription = "Standby mode",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.size(44.dp),
-                ) {
-                    IconButton(onClick = { onNavigate(AnshDestination.Settings) }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Settings",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-            }
-        }
+            },
+        )
 
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(4.dp))
+                AnshKicker("Your personal AI")
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = greeting,
-                    style = MaterialTheme.typography.headlineLarge,
+                    style = MaterialTheme.typography.displaySmall.copy(
+                        fontSize = 36.sp,
+                        lineHeight = 40.sp,
+                        letterSpacing = (-0.8).sp,
+                        fontWeight = FontWeight.Normal,
+                    ),
                     color = MaterialTheme.colorScheme.onBackground,
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    text = buildString {
-                        append(voiceState.state.label)
-                        append(" · ")
-                        append(if (configuredCount > 0) "$configuredCount AI key${if (configuredCount > 1) "s" else ""} ready" else "Add API key in Settings")
-                        if (uiState.batteryPercent >= 0) append(" · ${uiState.batteryPercent}%")
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "Aaj kya karna hai?",
+                    style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(16.dp))
 
             AnshVoiceOrb(
                 state = voiceState.state,
@@ -181,152 +168,223 @@ fun HomeScreen(
             )
 
             Spacer(Modifier.height(10.dp))
-            Text(
-                text = if (voiceState.state == VoiceState.IDLE) {
-                    "Tap the orb to talk in Hinglish, Hindi, or English"
-                } else {
-                    voiceState.partialTranscript.ifBlank { voiceState.state.label }
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = if (voiceState.state == VoiceState.IDLE) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.primary
-                },
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
 
-            Spacer(Modifier.height(28.dp))
-
-            // Quick actions grid (matching ANSH visual direction + Vision & Diagnostics)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                AnshActionTile(
-                    icon = Icons.Rounded.AutoAwesome,
-                    label = "Island & Screen",
-                    onClick = { onNavigate(AnshDestination.Automation) },
-                    modifier = Modifier.weight(1f),
-                )
-                AnshActionTile(
-                    icon = Icons.Rounded.CameraAlt,
-                    label = "Camera Vision",
-                    onClick = { onNavigate(AnshDestination.Camera) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                AnshActionTile(
-                    icon = Icons.Rounded.Timer,
-                    label = "Set Timer",
-                    onClick = onQuickTimer,
-                    modifier = Modifier.weight(1f),
-                )
-                AnshActionTile(
-                    icon = Icons.Rounded.Devices,
-                    label = "PC & TV Devices",
-                    onClick = { onNavigate(AnshDestination.Devices) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            uiState.messages.lastOrNull()?.let { last ->
-                Spacer(Modifier.height(16.dp))
-                AnshSurfaceCard(onClick = { onNavigate(AnshDestination.Chat) }) {
-                    Text(
-                        text = if (last.providerLabel.isNotBlank()) "Latest · ${last.providerLabel}" else "Recent conversation",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = last.content,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-        }
-
-        // Composer pill
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 12.dp, top = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = prompt,
-                onValueChange = { prompt = it },
-                placeholder = {
-                    Text(
-                        "Ask Ansh anything...",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(999.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    focusedBorderColor = MaterialTheme.colorScheme.outline,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                ),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = {
-                    if (prompt.isNotBlank()) {
-                        onSendPrompt(prompt)
-                        prompt = ""
-                        onNavigate(AnshDestination.Chat)
-                    }
-                }),
-                trailingIcon = {
-                    if (prompt.isNotBlank()) {
-                        IconButton(onClick = {
-                            onSendPrompt(prompt)
-                            prompt = ""
-                            onNavigate(AnshDestination.Chat)
-                        }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Send,
-                                contentDescription = "Send prompt",
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                },
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
             Surface(
                 onClick = {
                     onOrbTap()
                     onNavigate(AnshDestination.Voice)
                 },
-                shape = CircleShape,
-                color = if (voiceState.state == VoiceState.LISTENING) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onBackground
-                },
-                modifier = Modifier.size(52.dp),
+                shape = RoundedCornerShape(999.dp),
+                color = if (isActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Mic,
-                    contentDescription = "Start voice conversation",
-                    tint = MaterialTheme.colorScheme.background,
-                    modifier = Modifier.padding(14.dp),
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Mic,
+                        contentDescription = null,
+                        tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = if (isActive) voiceState.state.label.uppercase() else "TAP TO TALK",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 1.2.sp,
+                        ),
+                        color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(22.dp))
+
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "QUICK ACTIONS",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.3.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FigmaQuickCard(
+                    icon = Icons.Rounded.AutoAwesome,
+                    title = "Island & Screen",
+                    subtitle = "Automation",
+                    onClick = { onNavigate(AnshDestination.Automation) },
+                    modifier = Modifier.weight(1f),
+                )
+                FigmaQuickCard(
+                    icon = Icons.Rounded.CameraAlt,
+                    title = "Camera Vision",
+                    subtitle = "Look & ask",
+                    onClick = { onNavigate(AnshDestination.Camera) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FigmaQuickCard(
+                    icon = Icons.Rounded.Timer,
+                    title = "Set Timer",
+                    subtitle = "Quick routine",
+                    onClick = onQuickTimer,
+                    modifier = Modifier.weight(1f),
+                )
+                FigmaQuickCard(
+                    icon = Icons.Rounded.Devices,
+                    title = "PC & TV Devices",
+                    subtitle = "Remote control",
+                    onClick = { onNavigate(AnshDestination.Devices) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+        // Pill composer bar matching `01 · Home.png`
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GraphicEq,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    OutlinedTextField(
+                        value = prompt,
+                        onValueChange = { prompt = it },
+                        placeholder = {
+                            Text(
+                                "Ask ANSH anything",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                            unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                            focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                            unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                        ),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = {
+                            if (prompt.isNotBlank()) {
+                                onSendPrompt(prompt)
+                                prompt = ""
+                                onNavigate(AnshDestination.Chat)
+                            }
+                        }),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Surface(
+                        onClick = {
+                            if (prompt.isNotBlank()) {
+                                onSendPrompt(prompt)
+                                prompt = ""
+                                onNavigate(AnshDestination.Chat)
+                            } else {
+                                onOrbTap()
+                                onNavigate(AnshDestination.Voice)
+                            }
+                        },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (prompt.isNotBlank()) Icons.AutoMirrored.Rounded.Send else Icons.Rounded.Mic,
+                            contentDescription = if (prompt.isNotBlank()) "Send prompt" else "Start voice",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.padding(11.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FigmaQuickCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier,
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                AnshIconBadge(icon = icon, size = 36.dp, iconSize = 18.dp)
+                Icon(
+                    imageVector = Icons.Rounded.NorthEast,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

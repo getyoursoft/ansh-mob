@@ -315,8 +315,11 @@ internal object DynamicIslandOverlay {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(hostCtx, 26).toFloat()
-                setColor(Color.parseColor("#F5121316"))
-                setStroke(dp(hostCtx, 1), Color.parseColor("#22FFFFFF"))
+                setColor(Color.parseColor("#F514161B"))
+                setStroke(
+                    dp(hostCtx, 1),
+                    if (isActive) Color.parseColor("#66F5A623") else Color.parseColor("#2A2E38"),
+                )
             }
         }
 

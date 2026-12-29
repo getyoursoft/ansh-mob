@@ -11,8 +11,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,7 +32,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,7 +49,6 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -57,25 +57,177 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ansh.ai.core.navigation.AnshDestination
+import com.ansh.ai.core.theme.AnshAmber
+import com.ansh.ai.core.theme.AnshAmberDim
 import com.ansh.ai.core.theme.AnshSuccess
+import com.ansh.ai.core.theme.AnshSuccessDim
 import com.ansh.ai.data.models.VoiceState
 import kotlin.math.abs
 import kotlin.math.sin
+
+// Dot-matrix "A" coordinates normalized to [0..1] (apex dot rendered in ANSH amber).
+private val LOGO_DOTS_WHITE = listOf(
+    0.38f to 0.25f, 0.62f to 0.25f,
+    0.29f to 0.42f, 0.71f to 0.42f,
+    0.21f to 0.59f, 0.36f to 0.59f, 0.50f to 0.59f, 0.64f to 0.59f, 0.79f to 0.59f,
+    0.16f to 0.75f, 0.84f to 0.75f,
+    0.12f to 0.90f, 0.88f to 0.90f,
+)
+
+@Composable
+fun AnshDotMatrixLogo(
+    size: Dp = 26.dp,
+    dotColor: Color = MaterialTheme.colorScheme.onBackground,
+    apexColor: Color = AnshAmber,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val r = this.size.minDimension * 0.068f
+        drawCircle(
+            color = apexColor,
+            radius = r * 1.05f,
+            center = Offset(this.size.width * 0.50f, this.size.height * 0.10f),
+        )
+        LOGO_DOTS_WHITE.forEach { (nx, ny) ->
+            drawCircle(
+                color = dotColor,
+                radius = r,
+                center = Offset(this.size.width * nx, this.size.height * ny),
+            )
+        }
+    }
+}
+
+@Composable
+fun AnshBrandHeader(
+    centerBadge: String? = null,
+    centerBadgeActive: Boolean = false,
+    onCenterBadgeClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .displayCutoutPadding()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            AnshDotMatrixLogo(size = 24.dp)
+            Text(
+                text = "ANSH",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 2.6.sp,
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+        }
+
+        if (!centerBadge.isNullOrBlank()) {
+            if (onCenterBadgeClick != null) {
+                Surface(
+                    onClick = onCenterBadgeClick,
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Text(
+                        text = centerBadge.uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 1.2.sp,
+                        ),
+                        color = if (centerBadgeActive) AnshSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    )
+                }
+            } else {
+                Text(
+                    text = centerBadge.uppercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.4.sp,
+                    ),
+                    color = if (centerBadgeActive) AnshSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        if (trailing != null) {
+            trailing()
+        } else {
+            Spacer(Modifier.size(44.dp))
+        }
+    }
+}
+
+@Composable
+fun AnshKicker(
+    text: String,
+    color: Color = MaterialTheme.colorScheme.primary,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 1.4.sp,
+            fontWeight = FontWeight.Medium,
+        ),
+        color = color,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun AnshIconBadge(
+    icon: ImageVector,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    size: Dp = 40.dp,
+    iconSize: Dp = 20.dp,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(12.dp))
+            .background(containerColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}
 
 @Composable
 fun AnshSurfaceCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.surface,
+    borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
+    contentPadding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(22.dp)
-    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    val border = BorderStroke(1.dp, borderColor)
     if (onClick != null) {
         Surface(
             onClick = onClick,
@@ -84,7 +236,7 @@ fun AnshSurfaceCard(
             color = containerColor,
             border = border,
         ) {
-            Column(modifier = Modifier.padding(16.dp), content = content)
+            Column(modifier = Modifier.padding(contentPadding), content = content)
         }
     } else {
         Surface(
@@ -93,7 +245,7 @@ fun AnshSurfaceCard(
             color = containerColor,
             border = border,
         ) {
-            Column(modifier = Modifier.padding(16.dp), content = content)
+            Column(modifier = Modifier.padding(contentPadding), content = content)
         }
     }
 }
@@ -101,68 +253,115 @@ fun AnshSurfaceCard(
 @Composable
 fun AnshSectionLabel(
     text: String,
+    trailing: String? = null,
+    trailingColor: Color = MaterialTheme.colorScheme.primary,
     modifier: Modifier = Modifier,
 ) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(horizontal = 4.dp, vertical = 6.dp),
-    )
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text.uppercase(),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.2.sp,
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (!trailing.isNullOrBlank()) {
+            Text(
+                text = trailing.uppercase(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.1.sp,
+                ),
+                color = trailingColor,
+            )
+        }
+    }
 }
 
 @Composable
 fun AnshTopBar(
     title: String,
     subtitle: String? = null,
+    breadcrumb: String? = null,
     onBack: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
             .displayCutoutPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
-        if (onBack != null) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.size(44.dp),
+        if (onBack != null || !breadcrumb.isNullOrBlank() || trailing != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = MaterialTheme.colorScheme.onSurface,
+                if (onBack != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.size(42.dp),
+                    ) {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.size(42.dp))
+                }
+
+                if (trailing != null) {
+                    trailing()
+                } else if (!breadcrumb.isNullOrBlank()) {
+                    Text(
+                        text = breadcrumb.uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 1.4.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.height(14.dp))
         }
-        Column(modifier = Modifier.weight(1f)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.displaySmall.copy(
+                fontSize = 32.sp,
+                lineHeight = 36.sp,
+                letterSpacing = (-0.6).sp,
+                fontWeight = FontWeight.Normal,
+            ),
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Spacer(Modifier.height(4.dp))
             Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (trailing != null) {
-            trailing()
         }
     }
 }
@@ -173,22 +372,23 @@ fun AnshBrandPill(
     label: String = "ANSH",
     modifier: Modifier = Modifier,
 ) {
-    val dotColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-    Row(
+    Surface(
         modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        shape = RoundedCornerShape(999.dp),
+        color = if (active) AnshSuccessDim else MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(
+            1.dp,
+            if (active) AnshSuccess.copy(alpha = 0.25f) else MaterialTheme.colorScheme.outlineVariant,
+        ),
     ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(dotColor),
-        )
         Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onBackground,
+            text = label.uppercase(),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.2.sp,
+            ),
+            color = if (active) AnshSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
     }
 }
@@ -199,7 +399,7 @@ fun AnshStatusChip(
     active: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val bg = if (active) AnshSuccess.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant
+    val bg = if (active) AnshSuccessDim else MaterialTheme.colorScheme.surfaceVariant
     val fg = if (active) AnshSuccess else MaterialTheme.colorScheme.onSurfaceVariant
     Surface(
         modifier = modifier,
@@ -207,8 +407,11 @@ fun AnshStatusChip(
         color = bg,
     ) {
         Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
+            text = label.uppercase(),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 0.9.sp,
+            ),
             color = fg,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
         )
@@ -216,14 +419,15 @@ fun AnshStatusChip(
 }
 
 /**
- * State-driven Compose Canvas voice orb matching ANSH's monochrome + amber visual language.
- * Animates strictly when an active voice session is running and respects OS reduced-motion.
+ * Pixel-faithful Compose Canvas Voice Orb matching `Voice Orb.png`:
+ * 3 delicate concentric rings + 4 cardinal dots (apex dot colored) + matte dark sphere
+ * + 7 symmetrical rounded waveform bars. Cached geometry, zero per-frame allocations.
  */
 @Composable
 fun AnshVoiceOrb(
     state: VoiceState,
     rmsDb: Float,
-    size: Dp = 200.dp,
+    size: Dp = 220.dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -250,7 +454,7 @@ fun AnshVoiceOrb(
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
                 animation = tween(
-                    durationMillis = if (state == VoiceState.THINKING || state == VoiceState.TRANSCRIBING) 1100 else 1500,
+                    durationMillis = if (state == VoiceState.THINKING || state == VoiceState.TRANSCRIBING) 1100 else 1450,
                     easing = FastOutSlowInEasing,
                 ),
                 repeatMode = RepeatMode.Reverse,
@@ -267,10 +471,11 @@ fun AnshVoiceOrb(
         VoiceState.THINKING, VoiceState.TRANSCRIBING -> MaterialTheme.colorScheme.secondary
         VoiceState.ERROR -> MaterialTheme.colorScheme.error
         VoiceState.INTERRUPTED -> MaterialTheme.colorScheme.onSurfaceVariant
-        VoiceState.IDLE -> MaterialTheme.colorScheme.onSurface
+        VoiceState.IDLE -> Color(0xFFF5F7FA)
     }
-    val coreBg = MaterialTheme.colorScheme.surface
-    val ringBase = MaterialTheme.colorScheme.outlineVariant
+    val sphereColor = Color(0xFF191C22)
+    val baseRing = Color(0xFF2D313B)
+    val mutedDot = Color(0xFF5A616E)
     val energy = (rmsDb / 10f).coerceIn(0f, 1f)
 
     Box(
@@ -285,53 +490,68 @@ fun AnshVoiceOrb(
             .drawWithCache {
                 val center = Offset(this.size.width / 2f, this.size.height / 2f)
                 val maxR = this.size.minDimension / 2f
-                val sphereR = maxR * 0.62f
-                // Cached across frames — zero Brush allocations per 120 Hz draw tick.
-                val coreBrush = Brush.radialGradient(
-                    colors = listOf(coreBg.copy(alpha = 0.96f), Color(0xFF0A0B0E)),
-                    center = Offset(center.x, center.y - sphereR * 0.22f),
-                    radius = sphereR * 1.25f,
-                )
+                val outerR = maxR * 0.96f
+                val midR = maxR * 0.85f
+                val sphereR = maxR * 0.65f
+                val strokeW = 1.dp.toPx()
+                val dotR = 2.2.dp.toPx()
+                val barCount = 7
+                val barWidth = maxR * 0.036f
+                val barGap = maxR * 0.044f
+                val totalW = barCount * barWidth + (barCount - 1) * barGap
+                val startX = center.x - totalW / 2f
+                val heights = floatArrayOf(0.20f, 0.34f, 0.56f, 0.72f, 0.52f, 0.30f, 0.16f)
+
                 onDrawBehind {
-                    val outerScale = 0.88f + pulse * 0.08f + energy * 0.04f
+                    val ringTint = if (active) accent.copy(alpha = 0.42f + pulse * 0.22f) else baseRing
+                    val midTint = if (active) accent.copy(alpha = 0.30f + pulse * 0.18f) else baseRing.copy(alpha = 0.85f)
+                    val breath = if (active) pulse * maxR * 0.025f + energy * maxR * 0.02f else 0f
+
                     drawCircle(
-                        color = if (active) accent.copy(alpha = 0.22f) else ringBase.copy(alpha = 0.55f),
-                        radius = maxR * outerScale,
+                        color = ringTint,
+                        radius = outerR - breath * 0.2f,
                         center = center,
-                        style = Stroke(width = 2.dp.toPx()),
+                        style = Stroke(width = strokeW),
                     )
                     drawCircle(
-                        color = if (active) accent.copy(alpha = 0.36f) else ringBase.copy(alpha = 0.85f),
-                        radius = maxR * (0.74f + pulse * 0.04f),
+                        color = midTint,
+                        radius = midR + breath * 0.45f,
                         center = center,
-                        style = Stroke(width = 1.5.dp.toPx()),
+                        style = Stroke(width = strokeW),
                     )
-                    drawCircle(brush = coreBrush, radius = sphereR, center = center)
+
+                    // 4 subtle cardinal dots on the middle ring (top dot matches state accent)
                     drawCircle(
-                        color = if (active) accent.copy(alpha = 0.68f) else ringBase,
+                        color = if (active) accent else Color(0xFFDCE3EA),
+                        radius = dotR,
+                        center = Offset(center.x, center.y - midR - breath * 0.45f),
+                    )
+                    drawCircle(color = mutedDot, radius = dotR * 0.85f, center = Offset(center.x, center.y + midR + breath * 0.45f))
+                    drawCircle(color = mutedDot, radius = dotR * 0.85f, center = Offset(center.x - midR - breath * 0.45f, center.y))
+                    drawCircle(color = mutedDot, radius = dotR * 0.85f, center = Offset(center.x + midR + breath * 0.45f, center.y))
+
+                    // Matte dark core sphere
+                    drawCircle(color = sphereColor, radius = sphereR, center = center)
+                    drawCircle(
+                        color = if (active) accent.copy(alpha = 0.55f) else Color(0xFF393E4A),
                         radius = sphereR,
                         center = center,
-                        style = Stroke(width = 1.dp.toPx()),
+                        style = Stroke(width = strokeW),
                     )
-                    val bars = 7
-                    val barWidth = maxR * 0.036f
-                    val gap = maxR * 0.056f
-                    val totalWidth = bars * barWidth + (bars - 1) * gap
-                    val startX = center.x - totalWidth / 2f
-                    for (i in 0 until bars) {
-                        val distFromCenter = abs(i - bars / 2).toFloat() / (bars / 2f)
-                        val baseFactor = 1f - distFromCenter * 0.68f
-                        val animWave = if (active) {
-                            val phase = (pulse * Math.PI * 2.0 + i * 0.85)
-                            (0.45f + 0.55f * abs(sin(phase)).toFloat()) * (0.75f + energy * 0.65f)
+
+                    // 7 symmetrical vertical rounded waveform bars
+                    for (i in 0 until barCount) {
+                        val anim = if (active) {
+                            val phase = pulse * Math.PI * 2.0 + i * 0.9
+                            (0.55f + 0.45f * abs(sin(phase)).toFloat()) * (0.85f + energy * 0.55f)
                         } else {
-                            0.55f
+                            1f
                         }
-                        val barHeight = (sphereR * 0.58f * baseFactor * animWave).coerceAtLeast(barWidth * 1.3f)
+                        val h = (sphereR * heights[i] * anim).coerceAtLeast(barWidth * 1.4f)
                         drawRoundRect(
                             color = accent,
-                            topLeft = Offset(startX + i * (barWidth + gap), center.y - barHeight / 2f),
-                            size = Size(barWidth, barHeight),
+                            topLeft = Offset(startX + i * (barWidth + barGap), center.y - h / 2f),
+                            size = Size(barWidth, h),
                             cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
                         )
                     }
@@ -341,23 +561,28 @@ fun AnshVoiceOrb(
     ) {}
 }
 
+/**
+ * Figma-matched bottom navigation bar:
+ * Compact pill (`58dp x 32dp`) wraps ONLY the active icon in `#3A2B11` with `#F5A623` tint.
+ */
 @Composable
 fun AnshBottomBar(
     destinations: List<AnshDestination>,
     currentRoute: String?,
     onNavigate: (AnshDestination) -> Unit,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF121418)),
     ) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .displayCutoutPadding()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -372,12 +597,8 @@ fun AnshBottomBar(
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "ansh_nav_tint_${dest.route}",
                 )
-                val bg by animateColorAsState(
-                    targetValue = if (selected) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        Color.Transparent
-                    },
+                val pillBg by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "ansh_nav_bg_${dest.route}",
                 )
@@ -385,23 +606,35 @@ fun AnshBottomBar(
                     modifier = Modifier
                         .weight(1f)
                         .sizeIn(minHeight = 52.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(bg)
+                        .clip(RoundedCornerShape(14.dp))
                         .clickable { onNavigate(dest) }
-                        .padding(vertical = 6.dp, horizontal = 4.dp),
+                        .padding(vertical = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(
-                        imageVector = dest.icon,
-                        contentDescription = dest.label,
-                        tint = tint,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Spacer(Modifier.height(2.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(56.dp)
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(pillBg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = dest.icon,
+                            contentDescription = dest.label,
+                            tint = tint,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = dest.label,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.SansSerif,
+                            letterSpacing = 0.2.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
                         color = tint,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -416,34 +649,41 @@ fun AnshBottomBar(
 fun AnshActionTile(
     icon: ImageVector,
     label: String,
+    subtitle: String? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier.sizeIn(minHeight = 56.dp),
+        modifier = modifier.sizeIn(minHeight = 58.dp),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            AnshIconBadge(icon = icon, size = 34.dp, iconSize = 18.dp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }

@@ -4,25 +4,32 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 
-// ANSH 4.0 Native Design Tokens
+// ANSH Figma Design System Tokens (exact match to exported PNGs)
 val AnshBgDark = Color(0xFF101114)
-val AnshSurfaceDark = Color(0xFF1A1C21)
-val AnshSurfaceElevatedDark = Color(0xFF292C33)
+val AnshOledBlack = Color(0xFF000000)
+val AnshSurfaceDark = Color(0xFF16181D)
+val AnshSurfaceCardDark = Color(0xFF1A1C21)
+val AnshSurfaceElevatedDark = Color(0xFF23262E)
+val AnshSurfaceHighestDark = Color(0xFF292C33)
 val AnshAmber = Color(0xFFF5A623)
 val AnshAmberDim = Color(0xFF3A2B11)
+val AnshAmberBorder = Color(0xFF6B4C16)
 val AnshLavender = Color(0xFFB9A7FF)
 val AnshLavenderDim = Color(0xFF2A2540)
 val AnshTextPrimaryDark = Color(0xFFDCE3EA)
-val AnshTextSecondaryDark = Color(0xFFA7A9B0)
+val AnshTextSecondaryDark = Color(0xFF8F96A3)
 val AnshOutlineDark = Color(0xFF353841)
+val AnshOutlineSubtleDark = Color(0xFF262A33)
 
 // Semantic colors
 val AnshSuccess = Color(0xFF34C77B)
+val AnshSuccessDim = Color(0xFF142D22)
 val AnshWarning = Color(0xFFF5A623)
 val AnshError = Color(0xFFFF6B6B)
 val AnshErrorContainerDark = Color(0xFF3B1A1D)
+val AnshErrorBorderDark = Color(0xFF6D2C31)
 
-// High-contrast light palette fallback (when user picks Light + custom ANSH colors)
+// High-contrast light palette fallback
 val AnshBgLight = Color(0xFFF6F6F8)
 val AnshSurfaceLight = Color(0xFFFFFFFF)
 val AnshSurfaceElevatedLight = Color(0xFFECEDF1)
@@ -36,7 +43,7 @@ val AnshDarkColorScheme = darkColorScheme(
     primary = AnshAmber,
     onPrimary = Color(0xFF161106),
     primaryContainer = AnshAmberDim,
-    onPrimaryContainer = Color(0xFFFFDFA6),
+    onPrimaryContainer = Color(0xFFFFD58A),
     secondary = AnshLavender,
     onSecondary = Color(0xFF191130),
     secondaryContainer = AnshLavenderDim,
@@ -45,17 +52,17 @@ val AnshDarkColorScheme = darkColorScheme(
     onTertiary = Color(0xFF062113),
     background = AnshBgDark,
     onBackground = AnshTextPrimaryDark,
-    surface = AnshSurfaceDark,
+    surface = AnshSurfaceCardDark,
     onSurface = AnshTextPrimaryDark,
     surfaceVariant = AnshSurfaceElevatedDark,
     onSurfaceVariant = AnshTextSecondaryDark,
     surfaceContainerLowest = Color(0xFF0B0C0F),
-    surfaceContainerLow = Color(0xFF14161A),
-    surfaceContainer = AnshSurfaceDark,
-    surfaceContainerHigh = Color(0xFF21242B),
-    surfaceContainerHighest = AnshSurfaceElevatedDark,
+    surfaceContainerLow = Color(0xFF131519),
+    surfaceContainer = AnshSurfaceCardDark,
+    surfaceContainerHigh = AnshSurfaceElevatedDark,
+    surfaceContainerHighest = AnshSurfaceHighestDark,
     outline = AnshOutlineDark,
-    outlineVariant = Color(0xFF262931),
+    outlineVariant = AnshOutlineSubtleDark,
     error = AnshError,
     onError = Color(0xFF26090B),
     errorContainer = AnshErrorContainerDark,

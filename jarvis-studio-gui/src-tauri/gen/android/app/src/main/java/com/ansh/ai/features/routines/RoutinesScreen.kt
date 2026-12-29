@@ -1,5 +1,6 @@
 package com.ansh.ai.features.routines
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -11,25 +12,27 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,13 +43,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.ansh.ai.core.components.AnshActionTile
+import androidx.compose.ui.unit.sp
+import com.ansh.ai.core.components.AnshBrandHeader
+import com.ansh.ai.core.components.AnshKicker
 import com.ansh.ai.core.components.AnshSectionLabel
-import com.ansh.ai.core.components.AnshStatusChip
 import com.ansh.ai.core.components.AnshSurfaceCard
-import com.ansh.ai.core.components.AnshTopBar
 import com.ansh.ai.data.models.AnshUiState
 import java.text.DateFormat
 import java.util.Date
@@ -63,20 +68,26 @@ fun RoutinesScreen(
     onOpenAlarms: () -> Unit,
     onAddRoutine: (name: String, hour: Int, minute: Int, days: List<Int>, brief: Boolean) -> Unit,
     onDeleteRoutine: (name: String) -> Unit,
+    onOpenSettings: () -> Unit = {},
 ) {
     val dateFmt = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
     var showAddDialog by remember { mutableStateOf(false) }
 
+    val nextLabel = uiState.routines.firstOrNull()?.let {
+        String.format(Locale.US, "NEXT · %02d:%02d", it.hour, it.minute)
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
-            FloatingActionButton(
+            ExtendedFloatingActionButton(
                 onClick = { showAddDialog = true },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Add routine")
-            }
+                shape = RoundedCornerShape(999.dp),
+                icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                text = { Text("New routine", fontWeight = FontWeight.SemiBold) },
+            )
         },
     ) { padding ->
         Column(
@@ -84,43 +95,105 @@ fun RoutinesScreen(
                 .fillMaxSize()
                 .padding(bottom = padding.calculateBottomPadding()),
         ) {
-            AnshTopBar(
-                title = "Routines & Alarms",
-                subtitle = "${uiState.routines.size} routines · ${uiState.reminders.size} reminders",
+            AnshBrandHeader(
+                centerBadge = "${uiState.routines.size} ACTIVE",
                 trailing = {
-                    IconButton(onClick = onRefresh) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh routines and alarms")
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Rounded.Settings, contentDescription = "Settings", modifier = Modifier.size(19.dp))
+                        }
                     }
                 },
             )
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 92.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                item(key = "hero-title") {
+                    Column {
+                        AnshKicker("Make time for it")
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Routines",
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontSize = 34.sp,
+                                letterSpacing = (-0.7).sp,
+                                fontWeight = FontWeight.Normal,
+                            ),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Timers, alarms and daily automations.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(14.dp))
+                    }
+                }
+
                 item(key = "quick-clock-actions") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        AnshActionTile(
-                            icon = Icons.Rounded.Timer,
-                            label = "15m Timer",
+                        Surface(
                             onClick = { onQuickTimer(15) },
+                            shape = RoundedCornerShape(22.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                             modifier = Modifier.weight(1f),
-                        )
-                        AnshActionTile(
-                            icon = Icons.Rounded.Alarm,
-                            label = "Clock Alarms",
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Timer,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Text("15m Timer", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Start a countdown",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Surface(
                             onClick = onOpenAlarms,
+                            shape = RoundedCornerShape(22.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.weight(1f),
-                        )
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Alarm,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Text("Alarms", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Manage wake-ups",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
                 }
 
                 item(key = "routines-header") {
-                    AnshSectionLabel("Scheduled routines")
+                    AnshSectionLabel(text = "Scheduled", trailing = nextLabel)
                 }
 
                 if (uiState.routines.isEmpty()) {
@@ -129,7 +202,7 @@ fun RoutinesScreen(
                             Text("No scheduled routines yet", style = MaterialTheme.typography.titleMedium)
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "Tap + to schedule a routine backed by native Android exact alarms.",
+                                "Tap + New routine to schedule real Android exact alarms.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -137,6 +210,8 @@ fun RoutinesScreen(
                     }
                 } else {
                     items(items = uiState.routines, key = { "r-${it.name}-${it.hour}-${it.minute}" }) { r ->
+                        val timeStr = String.format(Locale.US, "%02d:%02d", r.hour, r.minute)
+                        val daysStr = formatDays(r.days)
                         AnshSurfaceCard {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -145,55 +220,47 @@ fun RoutinesScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(r.name, style = MaterialTheme.typography.titleMedium)
-                                    Spacer(Modifier.height(2.dp))
-                                    val timeStr = String.format(Locale.US, "%02d:%02d", r.hour, r.minute)
-                                    val nextStr = if (r.nextAtMs > 0) " · Next ${dateFmt.format(Date(r.nextAtMs))}" else ""
                                     Text(
-                                        text = "$timeStr$nextStr",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        text = timeStr,
+                                        style = MaterialTheme.typography.displaySmall.copy(
+                                            fontSize = 30.sp,
+                                            letterSpacing = (-0.5).sp,
+                                            fontWeight = FontWeight.Normal,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                    )
+                                    Text(
+                                        text = daysStr + if (r.brief) " · BRIEFING" else "",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            letterSpacing = 1.sp,
+                                        ),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (r.brief) {
-                                        AnshStatusChip(label = "Briefing", active = true)
-                                        Spacer(Modifier.width(4.dp))
-                                    }
-                                    IconButton(onClick = { onDeleteRoutine(r.name) }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DeleteOutline,
-                                            contentDescription = "Delete routine ${r.name}",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
+                                IconButton(onClick = { onDeleteRoutine(r.name) }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Delete routine",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }
                     }
                 }
 
-                item(key = "reminders-header") {
-                    AnshSectionLabel("Upcoming reminders")
-                }
-
-                if (uiState.reminders.isEmpty()) {
-                    item(key = "reminders-empty") {
-                        AnshSurfaceCard {
-                            Text(
-                                "No later reminders waiting.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                if (uiState.reminders.isNotEmpty()) {
+                    item(key = "reminders-header") {
+                        AnshSectionLabel("Upcoming reminders")
                     }
-                } else {
                     items(items = uiState.reminders, key = { "rem-${it.id}" }) { rem ->
                         AnshSurfaceCard {
                             Text(rem.text, style = MaterialTheme.typography.titleMedium)
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = dateFmt.format(Date(rem.atMs)),
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
@@ -205,20 +272,20 @@ fun RoutinesScreen(
 
     if (showAddDialog) {
         var name by remember { mutableStateOf("") }
-        var hourText by remember { mutableStateOf("8") }
+        var hourText by remember { mutableStateOf("07") }
         var minText by remember { mutableStateOf("00") }
         var selectedDays by remember { mutableStateOf(setOf(1, 2, 3, 4, 5)) }
         var brief by remember { mutableStateOf(true) }
 
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
-            title = { Text("New Routine") },
+            title = { Text("New routine") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
-                        label = { Text("Routine name (e.g. Morning Brief)") },
+                        label = { Text("Routine name") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                     )
@@ -271,7 +338,7 @@ fun RoutinesScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val h = (hourText.toIntOrNull() ?: 8).coerceIn(0, 23)
+                        val h = (hourText.toIntOrNull() ?: 7).coerceIn(0, 23)
                         val m = (minText.toIntOrNull() ?: 0).coerceIn(0, 59)
                         if (name.isNotBlank() && selectedDays.isNotEmpty()) {
                             onAddRoutine(name.trim(), h, m, selectedDays.sorted(), brief)
@@ -286,4 +353,11 @@ fun RoutinesScreen(
             },
         )
     }
+}
+
+private fun formatDays(days: List<Int>): String = when {
+    days.size == 7 -> "EVERY DAY"
+    days.sorted() == listOf(1, 2, 3, 4, 5) -> "WEEKDAYS"
+    days.sorted() == listOf(0, 6) -> "WEEKENDS"
+    else -> days.sorted().joinToString(" ") { DAY_LABELS.getOrElse(it) { "" } }
 }

@@ -9,41 +9,53 @@ import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.VolumeUp
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ansh.ai.core.components.AnshBrandPill
+import com.ansh.ai.core.components.AnshKicker
 import com.ansh.ai.core.components.AnshSurfaceCard
 import com.ansh.ai.core.components.AnshVoiceOrb
+import com.ansh.ai.core.theme.AnshError
+import com.ansh.ai.core.theme.AnshErrorBorderDark
+import com.ansh.ai.core.theme.AnshErrorContainerDark
 import com.ansh.ai.data.models.AnshUiState
-import com.ansh.ai.data.models.MessageRole
 import com.ansh.ai.data.models.SpeechLanguage
 import com.ansh.ai.data.models.VoiceSnapshot
 import com.ansh.ai.data.models.VoiceState
+import java.util.Locale
+import kotlinx.coroutines.delay
 
 @Composable
 fun VoiceScreen(
@@ -62,194 +74,304 @@ fun VoiceScreen(
         voiceState.state == VoiceState.GENERATING_AUDIO ||
         voiceState.state == VoiceState.SPEAKING
 
+    var elapsedSeconds by remember { mutableIntStateOf(0) }
+    LaunchedEffect(active) {
+        if (!active) {
+            elapsedSeconds = 0
+            return@LaunchedEffect
+        }
+        while (true) {
+            delay(1_000L)
+            elapsedSeconds += 1
+        }
+    }
+    val timerText = String.format(Locale.US, "%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
+            .navigationBarsPadding()
             .displayCutoutPadding()
-            .imePadding()
             .padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // Header row matching `02 · Voice.png`
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 12.dp, bottom = 6.dp),
+                .padding(top = 10.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            AnshBrandPill(active = active, label = "ANSH · ${voiceState.state.label}")
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.size(44.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.size(42.dp),
             ) {
                 IconButton(onClick = {
                     onInterrupt()
                     onClose()
                 }) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close voice screen")
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            AnshBrandPill(active = active, label = if (active) "MIC ACTIVE" else "READY")
+            Text(
+                text = "VOICE SESSION",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.2.sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Column(modifier = Modifier.fillMaxWidth()) {
+            AnshKicker("Live voice")
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Bol ke dekho.",
+                style = MaterialTheme.typography.displaySmall.copy(
+                    fontSize = 36.sp,
+                    letterSpacing = (-0.8).sp,
+                    fontWeight = FontWeight.Normal,
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Speak naturally. Hinglish bhi chalega.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    SpeechLanguage.HINGLISH to "Hinglish",
+                    SpeechLanguage.ENGLISH_IN to "English",
+                    SpeechLanguage.HINDI to "हिन्दी",
+                ).forEach { (lang, label) ->
+                    val selected = uiState.speechLanguage == lang
+                    Surface(
+                        onClick = { onSelectLanguage(lang) },
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // Language chips (Hinglish default)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        ) {
-            listOf(SpeechLanguage.HINGLISH, SpeechLanguage.HINDI, SpeechLanguage.ENGLISH_IN).forEach { lang ->
-                FilterChip(
-                    selected = uiState.speechLanguage == lang,
-                    onClick = { onSelectLanguage(lang) },
-                    label = { Text(lang.label, style = MaterialTheme.typography.labelSmall) },
-                )
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.weight(1f))
 
         AnshVoiceOrb(
             state = voiceState.state,
             rmsDb = voiceState.rmsDb,
-            size = 188.dp,
+            size = 224.dp,
             onClick = onToggleListen,
         )
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(16.dp))
 
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+            border = BorderStroke(
+                1.dp,
+                if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant,
+            ),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.GraphicEq,
+                    contentDescription = null,
+                    tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = voiceState.state.label.uppercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.2.sp,
+                    ),
+                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
         Text(
-            text = voiceState.state.label,
-            style = MaterialTheme.typography.titleMedium,
-            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = buildString {
-                append(voiceState.metrics.lastSttEngine.ifBlank { uiState.sttProvider.label })
-                append(" · ")
-                append(voiceState.activeEngine)
-                if (voiceState.metrics.totalTurnMs > 0L) append(" · ${voiceState.metrics.totalTurnMs}ms")
+            text = when (voiceState.state) {
+                VoiceState.LISTENING -> "Go ahead, I'm listening."
+                VoiceState.TRANSCRIBING -> "Understanding what you said..."
+                VoiceState.THINKING -> "Thinking of the best reply..."
+                VoiceState.SPEAKING -> "Tap Stop anytime to interrupt."
+                VoiceState.ERROR -> voiceState.errorMessage ?: "Something went wrong."
+                else -> "Tap the orb to start speaking."
             },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (voiceState.state == VoiceState.ERROR) AnshError else MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        if (!voiceState.errorMessage.isNullOrBlank()) {
+        Spacer(Modifier.weight(1f))
+
+        // Live transcript card matching `02 · Voice.png`
+        val displayQuote = when {
+            voiceState.partialTranscript.isNotBlank() -> "“${voiceState.partialTranscript}”"
+            voiceState.lastSpokenReply.isNotBlank() -> "“${voiceState.lastSpokenReply}”"
+            else -> uiState.messages.lastOrNull()?.let { "“${it.content}”" } ?: "“Kal subah 7 baje alarm laga do.”"
+        }
+        AnshSurfaceCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "LIVE TRANSCRIPT",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.2.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = if (active) timerText else voiceState.metrics.lastSttEngine.ifBlank { "READY" },
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = displayQuote,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Normal),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = voiceState.errorMessage,
+                text = "You can interrupt me anytime.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(16.dp))
 
-        // Live transcript + recent voice turns
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (voiceState.partialTranscript.isNotBlank()) {
-                item(key = "live-partial") {
-                    AnshSurfaceCard(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                        Text("You", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(4.dp))
-                        Text(voiceState.partialTranscript, style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-            }
-            items(
-                items = uiState.messages.takeLast(6).reversed(),
-                key = { it.id },
-            ) { msg ->
-                AnshSurfaceCard(
-                    containerColor = if (msg.role == MessageRole.USER) {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    } else {
-                        MaterialTheme.colorScheme.surface
-                    },
-                ) {
-                    Text(
-                        text = if (msg.role == MessageRole.USER) "You" else msg.providerLabel.ifBlank { "ANSH" },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (msg.role == MessageRole.USER) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = msg.content,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (msg.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        // Controls row (barge-in Stop, Mic, Mute, Test Voice)
+        // 3-pill bottom row: Mute / Stop (or Speak) / Test TTS
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(bottom = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Surface(
-                shape = CircleShape,
+                onClick = onToggleMute,
+                shape = RoundedCornerShape(999.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.size(52.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp),
             ) {
-                IconButton(onClick = onToggleMute) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
                     Icon(
                         imageVector = if (voiceState.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                        contentDescription = if (voiceState.isMuted) "Unmute" else "Mute",
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurface,
                     )
-                }
-            }
-
-            if (active) {
-                Button(
-                    onClick = onInterrupt,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.error,
-                    ),
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier.height(52.dp),
-                ) {
-                    Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Stop")
-                }
-            } else {
-                Button(
-                    onClick = onToggleListen,
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier.height(52.dp),
-                ) {
-                    Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Speak")
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (voiceState.isMuted) "Unmute" else "Mute", style = MaterialTheme.typography.labelLarge)
                 }
             }
 
             Surface(
-                shape = CircleShape,
+                onClick = if (active) onInterrupt else onToggleListen,
+                shape = RoundedCornerShape(999.dp),
+                color = if (active) AnshErrorContainerDark else MaterialTheme.colorScheme.primary,
+                border = BorderStroke(1.dp, if (active) AnshErrorBorderDark else Color.Transparent),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = if (active) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = if (active) AnshError else MaterialTheme.colorScheme.onPrimary,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (active) "Stop" else "Speak",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (active) AnshError else MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
+            }
+
+            Surface(
+                onClick = onTestVoice,
+                shape = RoundedCornerShape(999.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.size(52.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp),
             ) {
-                IconButton(onClick = onTestVoice) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
                     Icon(
-                        imageVector = Icons.Rounded.VolumeUp,
-                        contentDescription = "Test Google TTS voice",
+                        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurface,
                     )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Test TTS", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
             }
         }
