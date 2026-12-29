@@ -93,30 +93,32 @@
     <application
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:theme="@style/Theme.jarvis_studio_gui"
+        android:theme="@style/Theme.Ansh.Native"
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
         android:usesCleartextTraffic="${usesCleartextTraffic}">
-        <!-- Every config change, so Android never relaunches the activity: tao ends the whole
-             process when it's destroyed. assetsPaths = an overlay changed (fonts, theme colours). -->
+        <!-- Sole launcher & primary UI: Native Kotlin + Jetpack Compose + Material 3.
+             No WebView / React frontend activity is shipped in the Android app. -->
         <activity
-            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|grammaticalGender|fontScale|fontWeightAdjustment|assetsPaths"
+            android:name=".NativeMainActivity"
+            android:exported="true"
             android:launchMode="singleTask"
             android:label="@string/main_activity_title"
-            android:name=".MainActivity"
-            android:exported="true">
+            android:theme="@style/Theme.Ansh.Native"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|grammaticalGender|fontScale|fontWeightAdjustment|assetsPaths">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
                 <!-- AndroidTV support -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
-            <!-- Lets the user pick ANSH as the digital assistant app, so the phone's
-                 assistant gesture opens it listening (AssistInbox.kt). -->
+            <!-- Lets the user pick ANSH as the digital assistant app. -->
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <!-- Share → ANSH: a YouTube or Netflix link to play on the TV (ShareInbox.kt). -->
+            <!-- Share -> ANSH: shared text/links go straight into native Chat. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -126,16 +128,6 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity>
-
-        <!-- Fully native Jetpack Compose + Material 3 UI host (coexists with MainActivity
-             until Phase 3 TS brain port completes). Accessible via launcher shortcut and
-             native notification intents. -->
-        <activity
-            android:name=".NativeMainActivity"
-            android:exported="true"
-            android:launchMode="singleTop"
-            android:theme="@style/Theme.Ansh.Native"
-            android:windowSoftInputMode="adjustResize" />
 
         <!-- Native notification actions (RemoteInput inline reply, Done, Dismiss, Cancel). -->
         <receiver

@@ -3,8 +3,10 @@ name: CI
 on:
   push:
     branches: [main, dev]
+    paths-ignore: ["site/**", "README.md"]
   pull_request:
     branches: [main, dev]
+    paths-ignore: ["site/**", "README.md"]
 
 defaults:
   run:
@@ -89,6 +91,17 @@ jobs:
           ANSH_AUTH_BASE_URL: "https://ansh-auth-backend.vercel.app"
           ANSH_GOOGLE_WEB_CLIENT_ID: "890791053834-50ak3ac80e1651un5airppvk2qigrosu.apps.googleusercontent.com"
         run: npx tauri android build --debug --apk --target x86_64
+      - name: Verify native-only APK contents (no React/JS bundle)
+        run: |
+          apk=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          test -n "$apk"
+          echo "Inspecting $apk"
+          if unzip -l "$apk" | grep -E "assets/.*\.(js|mjs|jsx|tsx)$"; then
+            echo "::error::Debug APK unexpectedly contains JS frontend assets!"
+            exit 1
+          fi
+          unzip -l "$apk" | grep -q "lib/x86_64/libjarvis_studio_gui_lib.so" || { echo "::error::Missing Rust core .so!"; exit 1; }
+          echo "Verified: zero React/JS bundle in APK; Rust core .so present."
       - name: Kotlin regression tests
         working-directory: jarvis-studio-gui/src-tauri/gen/android
         run: ./gradlew :tauri-plugin-phone:testDebugUnitTest

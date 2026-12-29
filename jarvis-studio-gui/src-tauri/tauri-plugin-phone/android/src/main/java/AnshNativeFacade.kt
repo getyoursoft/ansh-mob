@@ -147,6 +147,81 @@ object AnshNativeFacade {
         context.getSharedPreferences("jarvis_routine_alarms", Context.MODE_PRIVATE)
             .getString("routines", "[]") ?: "[]"
 
+    /** Replaces and re-arms real Android exact alarms via [RoutineAlarms]. */
+    fun syncRoutineAlarmsJson(context: Context, routinesJson: String): String {
+        val synced = RoutineAlarms.sync(context.applicationContext, routinesJson)
+        return JSONObject()
+            .put("count", synced.count)
+            .put("nextAt", synced.nextAt)
+            .put("exact", synced.exact)
+            .put("notifications", synced.notifications)
+            .toString()
+    }
+
+    /** Discovers Google Cast / Android TV devices on local Wi-Fi via mDNS (blocking: call off main thread). */
+    fun scanCastDevicesJson(context: Context, timeoutMs: Long = 4_000L): String {
+        val scan = CastDiscovery(context.applicationContext).scan(timeoutMs)
+        val arr = org.json.JSONArray()
+        scan.devices.forEach { d ->
+            arr.put(
+                JSONObject()
+                    .put("id", d.id)
+                    .put("name", d.name)
+                    .put("model", d.model)
+                    .put("host", d.host)
+                    .put("port", d.port),
+            )
+        }
+        return JSONObject()
+            .put("devices", arr)
+            .put("error", scan.error)
+            .toString()
+    }
+
+    /**
+     * Executes a strictly allowlisted Android TV remote action over network ADB (port 5555).
+     * Never accepts arbitrary raw shell strings. Blocking: call off main thread.
+     */
+    fun executeTvRemoteAction(context: Context, host: String, action: String): String {
+        val command = when (action) {
+            "home" -> "input keyevent 3"
+            "back" -> "input keyevent 4"
+            "dp_up" -> "input keyevent 19"
+            "dp_down" -> "input keyevent 20"
+            "dp_left" -> "input keyevent 21"
+            "dp_right" -> "input keyevent 22"
+            "dp_center" -> "input keyevent 23"
+            "vol_up" -> "input keyevent 24"
+            "vol_down" -> "input keyevent 25"
+            "power" -> "input keyevent 26"
+            "play_pause" -> "input keyevent 85"
+            "mute" -> "input keyevent 164"
+            else -> return JSONObject()
+                .put("ok", false)
+                .put("summary", "Unsupported TV remote action: $action")
+                .toString()
+        }
+        val reply = TvAdb(context.applicationContext).shell(host.trim(), command)
+        val msg = if (reply.ok && reply.exitCode == 0) {
+            "Sent ${action.replace('_', ' ')} to TV."
+        } else {
+            reply.summary.ifBlank { "TV command returned exit code ${reply.exitCode}." }
+        }
+        return JSONObject()
+            .put("ok", reply.ok && reply.exitCode == 0)
+            .put("summary", msg)
+            .toString()
+    }
+
+    /** Sends a Wake-on-LAN UDP magic packet to wake a PC or TV on the same LAN. */
+    fun sendWakeOnLan(mac: String, nearIp: String = ""): String {
+        val (ok, summary) = WakeOnLan.send(mac, nearIp)
+        return JSONObject()
+            .put("ok", ok)
+            .put("summary", summary)
+            .toString()
+    }
+
     /** Reads persisted waiting reminders JSON via ReminderAlarms. */
     fun getReminderAlarmsJson(context: Context): String =
         ReminderAlarms.toJson(ReminderAlarms.list(context))

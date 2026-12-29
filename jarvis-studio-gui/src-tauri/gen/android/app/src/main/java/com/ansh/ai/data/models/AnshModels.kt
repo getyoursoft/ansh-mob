@@ -186,15 +186,24 @@ data class CameraAnalysisState(
     val error: String? = null,
 )
 
+data class CastDeviceItem(
+    val id: String,
+    val name: String,
+    val model: String,
+    val host: String,
+    val port: Int,
+)
+
 data class AnshUiState(
     val themeMode: AnshThemeMode = AnshThemeMode.DARK,
-    val dynamicColor: Boolean = false,
+    val dynamicColor: Boolean = true,
     val userName: String = "Ansh",
     val speechLanguage: SpeechLanguage = SpeechLanguage.HINGLISH,
     val sttProvider: SttProvider = SttProvider.AUTO_HYBRID,
     val speakReplies: Boolean = true,
     val notificationsEnabled: Boolean = true,
     val biometricLockEnabled: Boolean = false,
+    val isHydrating: Boolean = true,
     val messages: List<ChatMessage> = emptyList(),
     val isSendingChat: Boolean = false,
     val memories: List<MemoryEntry> = emptyList(),
@@ -214,5 +223,10 @@ data class AnshUiState(
     val pendingConfirmation: PendingToolConfirmation? = null,
     val screenSummaryText: String = "",
     val cameraAnalysis: CameraAnalysisState = CameraAnalysisState(),
+    val tvHost: String = "",
+    val pcHost: String = "",
+    val pcMac: String = "",
+    val castDevices: List<CastDeviceItem> = emptyList(),
+    val isScanningDevices: Boolean = false,
     val statusMessage: String? = null,
 )

@@ -12,7 +12,7 @@ val AnshAmber = Color(0xFFF5A623)
 val AnshAmberDim = Color(0xFF3A2B11)
 val AnshLavender = Color(0xFFB9A7FF)
 val AnshLavenderDim = Color(0xFF2A2540)
-val AnshTextPrimaryDark = Color(0xFFF5F5F5)
+val AnshTextPrimaryDark = Color(0xFFDCE3EA)
 val AnshTextSecondaryDark = Color(0xFFA7A9B0)
 val AnshOutlineDark = Color(0xFF353841)
 

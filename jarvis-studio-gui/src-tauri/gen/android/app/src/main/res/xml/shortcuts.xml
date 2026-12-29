@@ -1,14 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
-        android:shortcutId="ansh_native_ui"
+        android:shortcutId="ansh_voice"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="@string/shortcut_native_short"
-        android:shortcutLongLabel="@string/shortcut_native_long">
+        android:shortcutShortLabel="@string/shortcut_voice_short"
+        android:shortcutLongLabel="@string/shortcut_voice_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="com.ansh.ai"
-            android:targetClass="com.ansh.ai.NativeMainActivity" />
+            android:targetClass="com.ansh.ai.NativeMainActivity">
+            <extra android:name="com.ansh.ai.EXTRA_ROUTE" android:value="voice" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="ansh_chat"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_chat_short"
+        android:shortcutLongLabel="@string/shortcut_chat_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.ansh.ai"
+            android:targetClass="com.ansh.ai.NativeMainActivity">
+            <extra android:name="com.ansh.ai.EXTRA_ROUTE" android:value="chat" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="ansh_standby"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_standby_short"
+        android:shortcutLongLabel="@string/shortcut_standby_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.ansh.ai"
+            android:targetClass="com.ansh.ai.NativeMainActivity">
+            <extra android:name="com.ansh.ai.EXTRA_ROUTE" android:value="standby" />
+        </intent>
     </shortcut>
 </shortcuts>

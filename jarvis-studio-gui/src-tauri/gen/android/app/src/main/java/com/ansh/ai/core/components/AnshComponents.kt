@@ -1,14 +1,16 @@
 package com.ansh.ai.core.components
 
 import android.provider.Settings
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -278,74 +281,64 @@ fun AnshVoiceOrb(
                 role = Role.Button
                 contentDescription = "ANSH Voice Orb: ${state.label}. Tap to ${if (active) "stop" else "talk"}."
             }
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.size(size)) {
-            val center = Offset(this.size.width / 2f, this.size.height / 2f)
-            val maxR = this.size.minDimension / 2f
-
-            // Subtle outer rings (no heavy blur or neon glow)
-            val outerScale = 0.88f + pulse * 0.08f + energy * 0.04f
-            drawCircle(
-                color = if (active) accent.copy(alpha = 0.20f) else ringBase.copy(alpha = 0.55f),
-                radius = maxR * outerScale,
-                center = center,
-                style = Stroke(width = 2.dp.toPx()),
-            )
-            drawCircle(
-                color = if (active) accent.copy(alpha = 0.34f) else ringBase.copy(alpha = 0.85f),
-                radius = maxR * (0.74f + pulse * 0.04f),
-                center = center,
-                style = Stroke(width = 1.5.dp.toPx()),
-            )
-
-            // Core matte radial sphere
-            val sphereR = maxR * 0.62f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        coreBg.copy(alpha = 0.95f),
-                        Color(0xFF0A0B0E),
-                    ),
+            .clickable(onClick = onClick)
+            .drawWithCache {
+                val center = Offset(this.size.width / 2f, this.size.height / 2f)
+                val maxR = this.size.minDimension / 2f
+                val sphereR = maxR * 0.62f
+                // Cached across frames — zero Brush allocations per 120 Hz draw tick.
+                val coreBrush = Brush.radialGradient(
+                    colors = listOf(coreBg.copy(alpha = 0.96f), Color(0xFF0A0B0E)),
                     center = Offset(center.x, center.y - sphereR * 0.22f),
                     radius = sphereR * 1.25f,
-                ),
-                radius = sphereR,
-                center = center,
-            )
-            drawCircle(
-                color = if (active) accent.copy(alpha = 0.65f) else ringBase,
-                radius = sphereR,
-                center = center,
-                style = Stroke(width = 1.dp.toPx()),
-            )
-
-            // 7 crisp vertical waveform bars driven by state & RMS level
-            val bars = 7
-            val barWidth = maxR * 0.036f
-            val gap = maxR * 0.056f
-            val totalWidth = bars * barWidth + (bars - 1) * gap
-            val startX = center.x - totalWidth / 2f
-            for (i in 0 until bars) {
-                val distFromCenter = abs(i - bars / 2).toFloat() / (bars / 2f)
-                val baseFactor = 1f - distFromCenter * 0.68f
-                val animWave = if (active) {
-                    val phase = (pulse * Math.PI * 2.0 + i * 0.85)
-                    (0.45f + 0.55f * abs(sin(phase)).toFloat()) * (0.75f + energy * 0.65f)
-                } else {
-                    0.55f
-                }
-                val barHeight = (sphereR * 0.58f * baseFactor * animWave).coerceAtLeast(barWidth * 1.3f)
-                drawRoundRect(
-                    color = accent,
-                    topLeft = Offset(startX + i * (barWidth + gap), center.y - barHeight / 2f),
-                    size = Size(barWidth, barHeight),
-                    cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
                 )
-            }
-        }
-    }
+                onDrawBehind {
+                    val outerScale = 0.88f + pulse * 0.08f + energy * 0.04f
+                    drawCircle(
+                        color = if (active) accent.copy(alpha = 0.22f) else ringBase.copy(alpha = 0.55f),
+                        radius = maxR * outerScale,
+                        center = center,
+                        style = Stroke(width = 2.dp.toPx()),
+                    )
+                    drawCircle(
+                        color = if (active) accent.copy(alpha = 0.36f) else ringBase.copy(alpha = 0.85f),
+                        radius = maxR * (0.74f + pulse * 0.04f),
+                        center = center,
+                        style = Stroke(width = 1.5.dp.toPx()),
+                    )
+                    drawCircle(brush = coreBrush, radius = sphereR, center = center)
+                    drawCircle(
+                        color = if (active) accent.copy(alpha = 0.68f) else ringBase,
+                        radius = sphereR,
+                        center = center,
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                    val bars = 7
+                    val barWidth = maxR * 0.036f
+                    val gap = maxR * 0.056f
+                    val totalWidth = bars * barWidth + (bars - 1) * gap
+                    val startX = center.x - totalWidth / 2f
+                    for (i in 0 until bars) {
+                        val distFromCenter = abs(i - bars / 2).toFloat() / (bars / 2f)
+                        val baseFactor = 1f - distFromCenter * 0.68f
+                        val animWave = if (active) {
+                            val phase = (pulse * Math.PI * 2.0 + i * 0.85)
+                            (0.45f + 0.55f * abs(sin(phase)).toFloat()) * (0.75f + energy * 0.65f)
+                        } else {
+                            0.55f
+                        }
+                        val barHeight = (sphereR * 0.58f * baseFactor * animWave).coerceAtLeast(barWidth * 1.3f)
+                        drawRoundRect(
+                            color = accent,
+                            topLeft = Offset(startX + i * (barWidth + gap), center.y - barHeight / 2f),
+                            size = Size(barWidth, barHeight),
+                            cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+                        )
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {}
 }
 
 @Composable
@@ -370,16 +363,24 @@ fun AnshBottomBar(
         ) {
             destinations.forEach { dest ->
                 val selected = currentRoute == dest.route
-                val tint = if (selected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-                val bg = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    Color.Transparent
-                }
+                val tint by animateColorAsState(
+                    targetValue = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "ansh_nav_tint_${dest.route}",
+                )
+                val bg by animateColorAsState(
+                    targetValue = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        Color.Transparent
+                    },
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "ansh_nav_bg_${dest.route}",
+                )
                 Column(
                     modifier = Modifier
                         .weight(1f)

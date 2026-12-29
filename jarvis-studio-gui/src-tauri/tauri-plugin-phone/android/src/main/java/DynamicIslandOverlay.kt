@@ -168,7 +168,7 @@ internal object DynamicIslandOverlay {
     private fun openMainApp(ctx: Context) {
         runCatching {
             val intent = Intent().apply {
-                setClassName(ctx.packageName, "com.ansh.ai.MainActivity")
+                setClassName(ctx.packageName, "com.ansh.ai.NativeMainActivity")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
             ctx.startActivity(intent)

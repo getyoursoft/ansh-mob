@@ -16,6 +16,7 @@ import com.ansh.ai.data.models.AnshThemeMode
 import com.ansh.ai.data.models.AnshUiState
 import com.ansh.ai.data.models.ArtifactItem
 import com.ansh.ai.data.models.CameraAnalysisState
+import com.ansh.ai.data.models.CastDeviceItem
 import com.ansh.ai.data.models.ChatMessage
 import com.ansh.ai.data.models.MemoryEntry
 import com.ansh.ai.data.models.MessageRole
@@ -42,6 +43,7 @@ import com.ansh.ai.platform.tools.AnshToolRegistry
 import com.ansh.ai.platform.vision.VisionAnalyzer
 import com.jarvis.phone.AnshNativeFacade
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -50,6 +52,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 class AnshViewModel(application: Application) : AndroidViewModel(application) {
@@ -125,7 +129,7 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun loadInitialState() {
-        val (battery, charging) = statusRepo.readBattery()
+        // Fast synchronous scalar reads only (prevents cold-launch theme flash or main-thread jank).
         _uiState.value = AnshUiState(
             themeMode = prefs.themeMode,
             dynamicColor = prefs.dynamicColor,
@@ -135,37 +139,71 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
             speakReplies = prefs.speakReplies,
             notificationsEnabled = prefs.notificationsEnabled,
             biometricLockEnabled = prefs.biometricLockEnabled,
-            messages = prefs.loadMessages(),
-            memories = prefs.loadMemories(),
-            routines = scheduleRepo.loadRoutines(),
-            reminders = scheduleRepo.loadReminders(),
-            artifacts = prefs.loadArtifacts(),
-            providers = secretRepo.loadStatuses(),
-            permissions = statusRepo.readPermissions(),
-            update = statusRepo.readUpdateSnapshot(),
-            rustAvailable = RustBridge.isAvailable(),
-            rustLastMicros = RustBridge.lastCallMicros(),
-            batteryPercent = battery,
-            isCharging = charging,
-            deviceSections = DeviceInfoProvider.collectAll(appCtx),
+            tvHost = prefs.tvHost,
+            pcHost = prefs.pcHost,
+            pcMac = prefs.pcMac,
+            isHydrating = true,
         )
+        // Hydrate Keystore checks, JSON stores, device info, routines & Rust bridge off main thread.
+        viewModelScope.launch(Dispatchers.IO) {
+            val messages = prefs.loadMessages()
+            val memories = prefs.loadMemories()
+            val artifacts = prefs.loadArtifacts()
+            val routines = scheduleRepo.loadRoutines()
+            val reminders = scheduleRepo.loadReminders()
+            val providers = secretRepo.loadStatuses()
+            val permissions = statusRepo.readPermissions()
+            val update = statusRepo.readUpdateSnapshot()
+            val rustOk = RustBridge.isAvailable()
+            val rustMicros = RustBridge.lastCallMicros()
+            val (battery, charging) = statusRepo.readBattery()
+            val deviceSections = DeviceInfoProvider.collectAll(appCtx)
+            _uiState.update {
+                it.copy(
+                    isHydrating = false,
+                    messages = messages,
+                    memories = memories,
+                    routines = routines,
+                    reminders = reminders,
+                    artifacts = artifacts,
+                    providers = providers,
+                    permissions = permissions,
+                    update = update,
+                    rustAvailable = rustOk,
+                    rustLastMicros = rustMicros,
+                    batteryPercent = battery,
+                    isCharging = charging,
+                    deviceSections = deviceSections,
+                )
+            }
+        }
     }
 
     fun refreshSystemState(activity: Activity? = null) {
-        val (battery, charging) = statusRepo.readBattery()
-        _uiState.update {
-            it.copy(
-                permissions = statusRepo.readPermissions(),
-                providers = secretRepo.loadStatuses(),
-                routines = scheduleRepo.loadRoutines(),
-                reminders = scheduleRepo.loadReminders(),
-                update = statusRepo.readUpdateSnapshot(activity),
-                rustAvailable = RustBridge.isAvailable(),
-                rustLastMicros = RustBridge.lastCallMicros(),
-                batteryPercent = battery,
-                isCharging = charging,
-                deviceSections = DeviceInfoProvider.collectAll(appCtx),
-            )
+        viewModelScope.launch(Dispatchers.IO) {
+            val (battery, charging) = statusRepo.readBattery()
+            val permissions = statusRepo.readPermissions()
+            val providers = secretRepo.loadStatuses()
+            val routines = scheduleRepo.loadRoutines()
+            val reminders = scheduleRepo.loadReminders()
+            val update = statusRepo.readUpdateSnapshot(activity)
+            val rustOk = RustBridge.isAvailable()
+            val rustMicros = RustBridge.lastCallMicros()
+            val deviceSections = DeviceInfoProvider.collectAll(appCtx)
+            _uiState.update {
+                it.copy(
+                    permissions = permissions,
+                    providers = providers,
+                    routines = routines,
+                    reminders = reminders,
+                    update = update,
+                    rustAvailable = rustOk,
+                    rustLastMicros = rustMicros,
+                    batteryPercent = battery,
+                    isCharging = charging,
+                    deviceSections = deviceSections,
+                )
+            }
         }
     }
 
@@ -536,6 +574,107 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openClockAlarms() {
         if (!scheduleRepo.openAlarms()) _events.tryEmit("No Clock app available.")
+    }
+
+    fun addRoutine(name: String, hour: Int, minute: Int, days: List<Int>, brief: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val current = runCatching { JSONArray(AnshNativeFacade.getRoutineAlarmsJson(appCtx)) }.getOrElse { JSONArray() }
+            val next = JSONArray()
+            for (i in 0 until current.length()) {
+                val o = current.optJSONObject(i) ?: continue
+                if (!o.optString("name").equals(name, ignoreCase = true)) next.put(o)
+            }
+            next.put(
+                JSONObject()
+                    .put("name", name)
+                    .put("hour", hour)
+                    .put("minute", minute)
+                    .put("days", JSONArray(days))
+                    .put("brief", brief)
+                    .put("lastRun", ""),
+            )
+            AnshNativeFacade.syncRoutineAlarmsJson(appCtx, next.toString())
+            val updated = scheduleRepo.loadRoutines()
+            _uiState.update { it.copy(routines = updated) }
+            _events.tryEmit("Scheduled routine '$name'.")
+        }
+    }
+
+    fun deleteRoutine(name: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val current = runCatching { JSONArray(AnshNativeFacade.getRoutineAlarmsJson(appCtx)) }.getOrElse { JSONArray() }
+            val next = JSONArray()
+            for (i in 0 until current.length()) {
+                val o = current.optJSONObject(i) ?: continue
+                if (!o.optString("name").equals(name, ignoreCase = true)) next.put(o)
+            }
+            AnshNativeFacade.syncRoutineAlarmsJson(appCtx, next.toString())
+            val updated = scheduleRepo.loadRoutines()
+            _uiState.update { it.copy(routines = updated) }
+            _events.tryEmit("Deleted routine '$name'.")
+        }
+    }
+
+    fun saveDeviceConfig(tvHost: String, pcHost: String, pcMac: String) {
+        prefs.tvHost = tvHost
+        prefs.pcHost = pcHost
+        prefs.pcMac = pcMac
+        _uiState.update { it.copy(tvHost = tvHost.trim(), pcHost = pcHost.trim(), pcMac = pcMac.trim()) }
+        _events.tryEmit("Saved device addresses.")
+    }
+
+    fun scanCastDevices() {
+        if (_uiState.value.isScanningDevices) return
+        _uiState.update { it.copy(isScanningDevices = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val raw = AnshNativeFacade.scanCastDevicesJson(appCtx, 4_000L)
+            val obj = runCatching { JSONObject(raw) }.getOrNull()
+            val arr = obj?.optJSONArray("devices") ?: JSONArray()
+            val found = (0 until arr.length()).mapNotNull { i ->
+                val d = arr.optJSONObject(i) ?: return@mapNotNull null
+                val host = d.optString("host").trim()
+                val name = d.optString("name").trim()
+                if (host.isEmpty() || name.isEmpty()) null else CastDeviceItem(
+                    id = d.optString("id", host),
+                    name = name,
+                    model = d.optString("model", ""),
+                    host = host,
+                    port = d.optInt("port", 8009),
+                )
+            }
+            val err = obj?.optString("error").orEmpty()
+            _uiState.update { it.copy(castDevices = found, isScanningDevices = false) }
+            _events.tryEmit(
+                when {
+                    err.isNotBlank() -> err
+                    found.isEmpty() -> "No Cast/Android TV devices found on Wi-Fi."
+                    else -> "Found ${found.size} TV/Cast device${if (found.size > 1) "s" else ""}."
+                },
+            )
+        }
+    }
+
+    fun runTvAction(host: String, action: String) {
+        val clean = host.trim()
+        if (clean.isEmpty()) {
+            _events.tryEmit("Enter or select a TV IP address first.")
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val raw = AnshNativeFacade.executeTvRemoteAction(appCtx, clean, action)
+            val summary = runCatching { JSONObject(raw).optString("summary") }.getOrNull()
+                ?.takeIf { it.isNotBlank() } ?: "TV action finished."
+            _events.tryEmit(summary)
+        }
+    }
+
+    fun wakePc(mac: String, nearIp: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val raw = AnshNativeFacade.sendWakeOnLan(mac.trim(), nearIp.trim())
+            val summary = runCatching { JSONObject(raw).optString("summary") }.getOrNull()
+                ?.takeIf { it.isNotBlank() } ?: "Wake-on-LAN packet sent."
+            _events.tryEmit(summary)
+        }
     }
 
     fun checkUpdates(activity: Activity?) {

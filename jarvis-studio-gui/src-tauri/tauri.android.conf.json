@@ -1,10 +1,14 @@
 {
+  "build": {
+    "beforeBuildCommand": "node ../scripts/prepare-native-android-dist.mjs",
+    "frontendDist": "../dist-android-native"
+  },
   "app": {
     "windows": [
       {
         "label": "main",
         "title": "ANSH",
-        "backgroundColor": "#08080a"
+        "backgroundColor": "#101114"
       }
     ]
   }

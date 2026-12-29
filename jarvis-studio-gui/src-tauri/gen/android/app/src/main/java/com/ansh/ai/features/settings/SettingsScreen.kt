@@ -16,8 +16,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -80,7 +80,7 @@ fun SettingsScreen(
     onCheckUpdates: () -> Unit,
     onInstallUpdate: () -> Unit,
     onOpenAppDetails: () -> Unit,
-    onOpenClassic: () -> Unit,
+    onOpenDevices: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         AnshTopBar(
@@ -342,10 +342,10 @@ fun SettingsScreen(
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = onOpenAppDetails) { Text("App info") }
-                        OutlinedButton(onClick = onOpenClassic) {
-                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                        OutlinedButton(onClick = onOpenDevices) {
+                            Icon(Icons.Rounded.Devices, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Classic HUD")
+                            Text("PC & TV")
                         }
                     }
                 }

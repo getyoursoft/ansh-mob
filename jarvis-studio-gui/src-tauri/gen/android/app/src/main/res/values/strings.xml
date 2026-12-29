@@ -2,6 +2,10 @@
 <resources>
     <string name="app_name">ANSH</string>
     <string name="main_activity_title">ANSH</string>
-    <string name="shortcut_native_short">ANSH Native</string>
-    <string name="shortcut_native_long">Open ANSH Native Compose UI</string>
+    <string name="shortcut_voice_short">Voice</string>
+    <string name="shortcut_voice_long">Talk to ANSH</string>
+    <string name="shortcut_chat_short">Chat</string>
+    <string name="shortcut_chat_long">Open ANSH Chat</string>
+    <string name="shortcut_standby_short">Standby</string>
+    <string name="shortcut_standby_long">Open Standby Clock</string>
 </resources>

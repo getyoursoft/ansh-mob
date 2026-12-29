@@ -25,7 +25,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Nightlight
 import androidx.compose.material.icons.rounded.Send
@@ -229,9 +229,9 @@ fun HomeScreen(
                     modifier = Modifier.weight(1f),
                 )
                 AnshActionTile(
-                    icon = Icons.Rounded.Info,
-                    label = "Diagnostics",
-                    onClick = { onNavigate(AnshDestination.Diagnostics) },
+                    icon = Icons.Rounded.Devices,
+                    label = "PC & TV Devices",
+                    onClick = { onNavigate(AnshDestination.Devices) },
                     modifier = Modifier.weight(1f),
                 )
             }

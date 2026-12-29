@@ -14,7 +14,6 @@ import androidx.lifecycle.LifecycleOwner
  */
 internal object AppFront {
     private val MAIN_ACTIVITIES = setOf(
-        "com.ansh.ai.MainActivity",
         "com.ansh.ai.NativeMainActivity",
     )
 

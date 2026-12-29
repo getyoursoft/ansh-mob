@@ -1,8 +1,15 @@
 package com.ansh.ai.core.navigation
 
 import android.app.Activity
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +39,7 @@ import com.ansh.ai.features.auth.AuthScreen
 import com.ansh.ai.features.automation.AutomationScreen
 import com.ansh.ai.features.camera.CameraAssistantScreen
 import com.ansh.ai.features.chat.ChatScreen
+import com.ansh.ai.features.devices.DevicesScreen
 import com.ansh.ai.features.diagnostics.DeviceDiagnosticsScreen
 import com.ansh.ai.features.home.HomeScreen
 import com.ansh.ai.features.memory.MemoryScreen
@@ -45,11 +53,13 @@ import com.ansh.ai.viewmodel.AnshViewModel
 fun AnshNavHost(
     viewModel: AnshViewModel,
     initialRoute: String?,
+    sharedText: String? = null,
+    startVoiceToken: Int = 0,
+    onSharedTextConsumed: () -> Unit = {},
     onRequestMicPermission: () -> Unit,
     onRequestCameraPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onRequestScreenShare: () -> Unit,
-    onOpenClassic: () -> Unit,
 ) {
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -75,6 +85,22 @@ fun AnshNavHost(
                     launchSingleTop = true
                 }
             }
+        }
+    }
+
+    LaunchedEffect(sharedText) {
+        if (!sharedText.isNullOrBlank()) {
+            viewModel.sendMessage(sharedText)
+            onSharedTextConsumed()
+            navController.navigate(AnshDestination.Chat.route) { launchSingleTop = true }
+        }
+    }
+
+    LaunchedEffect(startVoiceToken) {
+        if (startVoiceToken > 0) {
+            navController.navigate(AnshDestination.Voice.route) { launchSingleTop = true }
+            if (!uiState.permissions.microphone) onRequestMicPermission()
+            else viewModel.toggleVoiceListening()
         }
     }
 
@@ -118,8 +144,35 @@ fun AnshNavHost(
             NavHost(
                 navController = navController,
                 startDestination = AnshDestination.Home.route,
-                enterTransition = { fadeIn() },
-                exitTransition = { fadeOut() },
+                enterTransition = {
+                    fadeIn(animationSpec = tween(200)) +
+                        scaleIn(
+                            initialScale = 0.96f,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        ) +
+                        slideInHorizontally(
+                            initialOffsetX = { it / 14 },
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        )
+                },
+                exitTransition = {
+                    fadeOut(animationSpec = tween(150)) +
+                        scaleOut(targetScale = 0.98f, animationSpec = tween(150))
+                },
+                popEnterTransition = {
+                    fadeIn(animationSpec = tween(190)) +
+                        scaleIn(
+                            initialScale = 0.97f,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        )
+                },
+                popExitTransition = {
+                    fadeOut(animationSpec = tween(150)) +
+                        slideOutHorizontally(
+                            targetOffsetX = { it / 14 },
+                            animationSpec = tween(170),
+                        )
+                },
             ) {
                 composable(AnshDestination.Home.route) {
                     HomeScreen(
@@ -172,6 +225,8 @@ fun AnshNavHost(
                         onRefresh = { viewModel.refreshSystemState(activity) },
                         onQuickTimer = { viewModel.openQuickTimer(it) },
                         onOpenAlarms = viewModel::openClockAlarms,
+                        onAddRoutine = viewModel::addRoutine,
+                        onDeleteRoutine = viewModel::deleteRoutine,
                     )
                 }
                 composable(AnshDestination.Standby.route) {
@@ -233,7 +288,17 @@ fun AnshNavHost(
                         onOpenAccessibility = viewModel::openAccessibilitySettings,
                         onOpenOverlay = viewModel::openOverlaySettings,
                         onOpenNotificationListener = viewModel::openNotificationListenerSettings,
-                        onOpenClassic = onOpenClassic,
+                        onOpenDevices = { navigateTo(AnshDestination.Devices) },
+                    )
+                }
+                composable(AnshDestination.Devices.route) {
+                    DevicesScreen(
+                        uiState = uiState,
+                        onBack = { navController.popBackStack() },
+                        onSaveConfig = viewModel::saveDeviceConfig,
+                        onScanCast = viewModel::scanCastDevices,
+                        onTvAction = viewModel::runTvAction,
+                        onWakePc = viewModel::wakePc,
                     )
                 }
                 composable(AnshDestination.Auth.route) {
@@ -271,7 +336,7 @@ fun AnshNavHost(
                         onCheckUpdates = { viewModel.checkUpdates(activity) },
                         onInstallUpdate = { activity?.let { viewModel.installUpdate(it) } },
                         onOpenAppDetails = viewModel::openAppDetailsSettings,
-                        onOpenClassic = onOpenClassic,
+                        onOpenDevices = { navigateTo(AnshDestination.Devices) },
                     )
                 }
             }

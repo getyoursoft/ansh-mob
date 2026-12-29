@@ -27,8 +27,20 @@ class AnshPreferences(context: Context) {
         set(value) { prefs.edit().putString(KEY_THEME_MODE, value.name).apply() }
 
     var dynamicColor: Boolean
-        get() = prefs.getBoolean(KEY_DYNAMIC_COLOR, false)
+        get() = prefs.getBoolean(KEY_DYNAMIC_COLOR, true)
         set(value) { prefs.edit().putBoolean(KEY_DYNAMIC_COLOR, value).apply() }
+
+    var tvHost: String
+        get() = prefs.getString("tv_host", "")?.trim().orEmpty()
+        set(value) { prefs.edit().putString("tv_host", value.trim()).apply() }
+
+    var pcHost: String
+        get() = prefs.getString("pc_host", "")?.trim().orEmpty()
+        set(value) { prefs.edit().putString("pc_host", value.trim()).apply() }
+
+    var pcMac: String
+        get() = prefs.getString("pc_mac", "")?.trim().orEmpty()
+        set(value) { prefs.edit().putString("pc_mac", value.trim()).apply() }
 
     var userName: String
         get() = prefs.getString(KEY_USER_NAME, "Ansh")?.trim()?.takeIf { it.isNotEmpty() } ?: "Ansh"

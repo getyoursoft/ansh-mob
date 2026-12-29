@@ -59,10 +59,10 @@ internal object AppUpdates {
             registered = true
             activity.application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityResumed(a: Activity) {
-                    if (a.javaClass.name == "com.ansh.ai.MainActivity" || a.javaClass.name == "com.ansh.ai.NativeMainActivity") foreground = true
+                    if (a.javaClass.name == "com.ansh.ai.NativeMainActivity") foreground = true
                 }
                 override fun onActivityPaused(a: Activity) {
-                    if (a.javaClass.name == "com.ansh.ai.MainActivity" || a.javaClass.name == "com.ansh.ai.NativeMainActivity") foreground = false
+                    if (a.javaClass.name == "com.ansh.ai.NativeMainActivity") foreground = false
                 }
                 override fun onActivityCreated(a: Activity, b: Bundle?) {}
                 override fun onActivityStarted(a: Activity) {}

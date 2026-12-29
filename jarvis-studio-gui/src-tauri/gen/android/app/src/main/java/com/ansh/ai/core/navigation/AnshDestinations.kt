@@ -6,6 +6,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
@@ -31,6 +32,7 @@ sealed class AnshDestination(
     data object Automation : AnshDestination("automation", "Control", Icons.Rounded.AutoAwesome)
     data object Camera : AnshDestination("camera", "Camera", Icons.Rounded.CameraAlt)
     data object Diagnostics : AnshDestination("diagnostics", "Diagnostics", Icons.Rounded.Info)
+    data object Devices : AnshDestination("devices", "Devices", Icons.Rounded.Devices)
     data object Auth : AnshDestination("auth", "Account", Icons.Rounded.AccountCircle)
 
     companion object {
@@ -47,6 +49,7 @@ sealed class AnshDestination(
             Automation.route -> Automation
             Camera.route -> Camera
             Diagnostics.route -> Diagnostics
+            Devices.route -> Devices
             Auth.route -> Auth
             else -> Home
         }

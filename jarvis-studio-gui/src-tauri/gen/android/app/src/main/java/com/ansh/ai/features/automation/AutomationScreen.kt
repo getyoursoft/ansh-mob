@@ -53,7 +53,7 @@ fun AutomationScreen(
     onOpenAccessibility: () -> Unit,
     onOpenOverlay: () -> Unit,
     onOpenNotificationListener: () -> Unit,
-    onOpenClassic: () -> Unit,
+    onOpenDevices: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -240,8 +240,17 @@ fun AutomationScreen(
                         "Stopped."
                     },
                     enabled = uiState.permissions.wakeWordRunning,
-                    actionLabel = if (uiState.permissions.wakeWordRunning) "Stop" else "Classic HUD",
-                    onAction = if (uiState.permissions.wakeWordRunning) onStopWakeWord else onOpenClassic,
+                    actionLabel = if (uiState.permissions.wakeWordRunning) "Stop" else "App settings",
+                    onAction = if (uiState.permissions.wakeWordRunning) onStopWakeWord else onOpenOverlay,
+                )
+            }
+            item(key = "devices") {
+                ServiceStatusRow(
+                    title = "PC & Android TV",
+                    subtitle = "Scan Cast TVs, run Wi-Fi ADB remote keys, or send Wake-on-LAN to your PC.",
+                    enabled = uiState.tvHost.isNotBlank() || uiState.pcMac.isNotBlank(),
+                    actionLabel = "Open Devices",
+                    onAction = onOpenDevices,
                 )
             }
         }
