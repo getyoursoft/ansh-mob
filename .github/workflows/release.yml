@@ -13,11 +13,10 @@
 # of publishing a release signed with a throwaway key (Android rejects mismatched keys).
 name: Release
 
+# PAUSED: automatic push/tag APK builds disabled at user request.
+# Trigger manually from GitHub Actions -> Release -> "Run workflow", or restore the
+# `push:` block below when ready to resume automatic in-app updates.
 on:
-  push:
-    branches: ["main"]
-    paths-ignore: ["site/**", "README.md"]
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
