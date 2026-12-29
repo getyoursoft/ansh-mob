@@ -18,6 +18,11 @@ name: Release
 # `push:` block below when ready to resume automatic in-app updates.
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish GitHub Release (triggers in-app auto-update)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -159,7 +164,7 @@ jobs:
           node ../scripts/build-android-update.mjs "$APK_FILE" android-update.json
 
       - name: Publish GitHub release (triggers in-app auto-update)
-        if: env.CAN_PUBLISH == 'true'
+        if: env.CAN_PUBLISH == 'true' && inputs.publish_release == true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -175,8 +180,8 @@ jobs:
           gh release edit "$tag" --draft=false
 
       - name: Upload APK artifact
-        if: env.CAN_PUBLISH != 'true'
+        if: env.CAN_PUBLISH != 'true' || inputs.publish_release != true
         uses: actions/upload-artifact@v4
         with:
-          name: ansh-unsigned-release-apk
+          name: ansh-release-apk
           path: ${{ env.APK }}

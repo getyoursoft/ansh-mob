@@ -36,7 +36,12 @@ sealed class AnshDestination(
     data object Auth : AnshDestination("auth", "Account", Icons.Rounded.AccountCircle)
 
     companion object {
-        val bottomNav = listOf(Home, Chat, Voice, Memory, Routines)
+        // Lazy breaks the JVM/ART sealed-class <clinit> cycle where accessing `Home.route`
+        // triggered `AnshDestination.<clinit>` before `Home.INSTANCE` was assigned, putting
+        // `null` at index 0 and crashing `AnshBottomBar` with NPE on cold launch.
+        val bottomNav: List<AnshDestination> by lazy {
+            listOf(Home, Chat, Voice, Memory, Routines)
+        }
 
         fun fromRoute(route: String?): AnshDestination = when (route) {
             Voice.route -> Voice
