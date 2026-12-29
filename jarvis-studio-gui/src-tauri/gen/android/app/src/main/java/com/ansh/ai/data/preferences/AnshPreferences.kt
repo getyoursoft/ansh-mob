@@ -1,14 +1,19 @@
 package com.ansh.ai.data.preferences
 
 import android.content.Context
+import com.ansh.ai.data.models.AnshTask
 import com.ansh.ai.data.models.AnshThemeMode
 import com.ansh.ai.data.models.ArtifactItem
 import com.ansh.ai.data.models.ChatMessage
+import com.ansh.ai.data.models.ClipboardClip
 import com.ansh.ai.data.models.GeminiVoice
 import com.ansh.ai.data.models.MemoryEntry
 import com.ansh.ai.data.models.MessageRole
 import com.ansh.ai.data.models.SpeechLanguage
 import com.ansh.ai.data.models.SttProvider
+import com.ansh.ai.data.models.TaskPriority
+import com.ansh.ai.data.models.VoiceSpeed
+import com.ansh.ai.data.models.VoiceStyle
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -54,6 +59,30 @@ class AnshPreferences(context: Context) {
     var geminiVoice: GeminiVoice
         get() = GeminiVoice.fromName(prefs.getString(KEY_GEMINI_VOICE, GeminiVoice.CHARON.voiceName))
         set(value) { prefs.edit().putString(KEY_GEMINI_VOICE, value.voiceName).apply() }
+
+    var voiceStyle: VoiceStyle
+        get() = runCatching {
+            VoiceStyle.valueOf(prefs.getString(KEY_VOICE_STYLE, VoiceStyle.BALANCED.name) ?: VoiceStyle.BALANCED.name)
+        }.getOrDefault(VoiceStyle.BALANCED)
+        set(value) { prefs.edit().putString(KEY_VOICE_STYLE, value.name).apply() }
+
+    var voiceSpeed: VoiceSpeed
+        get() = runCatching {
+            VoiceSpeed.valueOf(prefs.getString(KEY_VOICE_SPEED, VoiceSpeed.NORMAL.name) ?: VoiceSpeed.NORMAL.name)
+        }.getOrDefault(VoiceSpeed.NORMAL)
+        set(value) { prefs.edit().putString(KEY_VOICE_SPEED, value.name).apply() }
+
+    var whisperMode: Boolean
+        get() = prefs.getBoolean(KEY_WHISPER_MODE, false)
+        set(value) { prefs.edit().putBoolean(KEY_WHISPER_MODE, value).apply() }
+
+    var weatherCity: String
+        get() = prefs.getString(KEY_WEATHER_CITY, "")?.trim().orEmpty()
+        set(value) { prefs.edit().putString(KEY_WEATHER_CITY, value.trim()).apply() }
+
+    var includeNotificationsInBriefing: Boolean
+        get() = prefs.getBoolean(KEY_BRIEFING_NOTIFS, false)
+        set(value) { prefs.edit().putBoolean(KEY_BRIEFING_NOTIFS, value).apply() }
 
     var speakReplies: Boolean
         get() = prefs.getBoolean(KEY_SPEAK_REPLIES, true)
@@ -169,6 +198,68 @@ class AnshPreferences(context: Context) {
         prefs.edit().putString(KEY_ARTIFACTS, arr.toString()).apply()
     }
 
+    fun loadTasks(): List<AnshTask> {
+        val raw = prefs.getString(KEY_TASKS, "[]") ?: "[]"
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val title = o.optString("title").trim()
+            if (title.isEmpty()) null else AnshTask(
+                id = o.optString("id", "t-$i"),
+                title = title,
+                dueLabel = o.optString("due", ""),
+                priority = runCatching { TaskPriority.valueOf(o.optString("priority", "MEDIUM")) }.getOrDefault(TaskPriority.MEDIUM),
+                done = o.optBoolean("done", false),
+                createdAtMs = o.optLong("ts", 0L),
+            )
+        }
+    }
+
+    fun saveTasks(tasks: List<AnshTask>) {
+        val arr = JSONArray()
+        tasks.take(150).forEach { t ->
+            arr.put(
+                JSONObject()
+                    .put("id", t.id)
+                    .put("title", t.title)
+                    .put("due", t.dueLabel)
+                    .put("priority", t.priority.name)
+                    .put("done", t.done)
+                    .put("ts", t.createdAtMs),
+            )
+        }
+        prefs.edit().putString(KEY_TASKS, arr.toString()).apply()
+    }
+
+    fun loadClips(): List<ClipboardClip> {
+        val raw = prefs.getString(KEY_CLIPS, "[]") ?: "[]"
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val text = o.optString("text").trim()
+            if (text.isEmpty()) null else ClipboardClip(
+                id = o.optString("id", "c-$i"),
+                text = text,
+                tag = o.optString("tag", "Clip"),
+                savedAtMs = o.optLong("ts", 0L),
+            )
+        }
+    }
+
+    fun saveClips(clips: List<ClipboardClip>) {
+        val arr = JSONArray()
+        clips.take(60).forEach { c ->
+            arr.put(
+                JSONObject()
+                    .put("id", c.id)
+                    .put("text", c.text)
+                    .put("tag", c.tag)
+                    .put("ts", c.savedAtMs),
+            )
+        }
+        prefs.edit().putString(KEY_CLIPS, arr.toString()).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "ansh_native_ui_prefs_v1"
         private const val KEY_THEME_MODE = "theme_mode"
@@ -176,6 +267,13 @@ class AnshPreferences(context: Context) {
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_SPEECH_LANG = "speech_language"
         private const val KEY_GEMINI_VOICE = "gemini_voice"
+        private const val KEY_VOICE_STYLE = "voice_style"
+        private const val KEY_VOICE_SPEED = "voice_speed"
+        private const val KEY_WHISPER_MODE = "whisper_mode"
+        private const val KEY_WEATHER_CITY = "briefing_weather_city"
+        private const val KEY_BRIEFING_NOTIFS = "briefing_include_notifs"
+        private const val KEY_TASKS = "ansh_tasks"
+        private const val KEY_CLIPS = "ansh_clips"
         private const val KEY_SPEAK_REPLIES = "speak_replies"
         private const val KEY_NOTIFICATIONS = "notifications_enabled"
         private const val KEY_STT_PROVIDER = "stt_provider"

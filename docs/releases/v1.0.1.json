@@ -4,7 +4,9 @@
   "features": [
     { "id": "live-models-v101", "title": "Dynamic active Gemini & Groq model discovery (fixes HTTP 404)" },
     { "id": "persistent-login-v101", "title": "Instant persistent local login session (no repeated sign-in)" },
-    { "id": "tools-everywhere-v101", "title": "All phone tools wired in Chat, Gemini Live Voice & UI" }
+    { "id": "tools-everywhere-v101", "title": "All phone tools wired in Chat, Gemini Live Voice & UI" },
+    { "id": "direct-search-v101", "title": "Key-free direct Web Search (Tavily removed)" },
+    { "id": "custom-wake-v101", "title": "Wake word switch: Ansh, Hey Ansh, Listen, Suno, AI" }
   ],
   "fixes": [
     { "id": "fix-404-models", "title": "Replaced shut-down gemini-2.0-flash and llama-3.3-70b-versatile" },

@@ -8,7 +8,9 @@ import android.provider.AlarmClock
 import android.provider.Settings
 import com.ansh.ai.data.models.DeviceSupportLevel
 import com.ansh.ai.data.models.ToolRisk
+import com.ansh.ai.data.repository.DirectWebSearch
 import com.jarvis.phone.AnshNativeFacade
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -74,6 +76,7 @@ object AnshToolRegistry {
         ToolDefinition("set_timer", "Set Timer", "Starts a countdown timer in Clock app.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
         ToolDefinition("set_alarm", "Set Alarm", "Creates an alarm in Clock app.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
         ToolDefinition("open_app", "Open App", "Launches an installed app by name.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("web_search", "Direct Web Search", "Searches DuckDuckGo / Google News / Wikipedia without an API key.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
         ToolDefinition("open_wifi_settings", "Wi-Fi Panel", "Opens Android Wi-Fi settings panel (OS blocks silent toggle).", ToolRisk.LOW, DeviceSupportLevel.SETTINGS),
         ToolDefinition("open_bluetooth_settings", "Bluetooth Settings", "Opens Android Bluetooth settings.", ToolRisk.LOW, DeviceSupportLevel.SETTINGS),
         ToolDefinition("lock_screen", "Lock Screen", "Locks screen via Accessibility (requires confirmation).", ToolRisk.HIGH, DeviceSupportLevel.CONFIRM, requiresBiometric = false),
@@ -132,8 +135,12 @@ object AnshToolRegistry {
                         putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                     }
                     val ok = startSafe(context, intent)
-                    val label = String.format("%02d:%02d", h, m)
+                    val label = String.format(Locale.US, "%02d:%02d", h, m)
                     ToolResult(ok, if (ok) "$label ka alarm laga diya." else "Alarm set nahi hua — Clock app check karo.")
+                }
+                "web_search" -> {
+                    val results = DirectWebSearch.search(query.ifBlank { app }, maxResults = 5)
+                    ToolResult(results.isNotEmpty(), DirectWebSearch.formatForToolReply(results))
                 }
                 "raw_biometrics" -> ToolResult(false, "Android does not permit apps to read raw fingerprint data.")
                 "silent_bg_camera" -> ToolResult(false, "ANSH requires explicit user activation for camera access.")

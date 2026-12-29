@@ -82,6 +82,8 @@ import com.ansh.ai.data.models.GeminiVoice
 import com.ansh.ai.data.models.ProviderKeySpec
 import com.ansh.ai.data.models.SpeechLanguage
 import com.ansh.ai.data.models.SttProvider
+import com.ansh.ai.data.models.VoiceSpeed
+import com.ansh.ai.data.models.VoiceStyle
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -94,6 +96,9 @@ fun SettingsScreen(
     onSetDynamicColor: (Boolean) -> Unit,
     onSetLanguage: (SpeechLanguage) -> Unit,
     onSetGeminiVoice: (GeminiVoice) -> Unit,
+    onSetVoiceStyle: (VoiceStyle) -> Unit = {},
+    onSetVoiceSpeed: (VoiceSpeed) -> Unit = {},
+    onSetWhisperMode: (Boolean) -> Unit = {},
     onSetSttProvider: (SttProvider) -> Unit,
     onSetSpeakReplies: (Boolean) -> Unit,
     onSetNotificationsEnabled: (Boolean) -> Unit,
@@ -211,6 +216,53 @@ fun SettingsScreen(
                                     )
                                 }
                             }
+                            Text(
+                                "VOICE PERSONALITY",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    letterSpacing = 1.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                VoiceStyle.entries.forEach { style ->
+                                    FilterChip(
+                                        selected = uiState.voiceStyle == style,
+                                        onClick = { onSetVoiceStyle(style) },
+                                        label = { Text(style.label, style = MaterialTheme.typography.labelSmall) },
+                                    )
+                                }
+                            }
+                            Text(
+                                "SPEAKING SPEED",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    letterSpacing = 1.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                VoiceSpeed.entries.forEach { speed ->
+                                    FilterChip(
+                                        selected = uiState.voiceSpeed == speed,
+                                        onClick = { onSetVoiceSpeed(speed) },
+                                        label = { Text(speed.label, style = MaterialTheme.typography.labelSmall) },
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Whisper Mode (low-volume voice output)", style = MaterialTheme.typography.bodyMedium)
+                                AnshSwitch(checked = uiState.whisperMode, onCheckedChange = onSetWhisperMode)
+                            }
+                            Text(
+                                "Speaker verification uses Android BiometricPrompt (fingerprint/PIN) rather than unverified voiceprint matching.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             Text(
                                 "THEME MODE",
                                 style = MaterialTheme.typography.labelSmall.copy(

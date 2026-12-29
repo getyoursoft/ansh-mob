@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Dock
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
@@ -84,6 +85,7 @@ fun AutomationScreen(
     onOpenCamera: () -> Unit,
     onReadAccessibleSummary: () -> Unit,
     onRunTool: (String) -> Unit,
+    onToggleWakeWord: (Boolean) -> Unit,
     onStopWakeWord: () -> Unit,
     onOpenAccessibility: () -> Unit,
     onOpenOverlay: () -> Unit,
@@ -335,6 +337,50 @@ fun AutomationScreen(
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp),
+                            )
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            AnshIconBadge(
+                                icon = Icons.Rounded.Mic,
+                                tint = AnshAmber,
+                                containerColor = AnshAmberDim,
+                                size = 40.dp,
+                                iconSize = 20.dp,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Wake word",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "Ansh · Hey Ansh · Listen · Suno · AI",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Switch(
+                                checked = uiState.permissions.wakeWordRunning,
+                                onCheckedChange = onToggleWakeWord,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MaterialTheme.colorScheme.primary,
+                                    checkedTrackColor = MaterialTheme.colorScheme.primaryContainer,
+                                    checkedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                    uncheckedThumbColor = Color(0xFFB5BCC8),
+                                    uncheckedTrackColor = Color(0xFF282C35),
+                                    uncheckedBorderColor = Color(0xFF3E4450),
+                                ),
                             )
                         }
                     }

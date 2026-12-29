@@ -9,32 +9,50 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.provider.CalendarContract
+import android.provider.OpenableColumns
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ansh.ai.BuildConfig
 import com.ansh.ai.data.auth.AuthRepository
 import com.ansh.ai.data.auth.AuthUiState
+import com.ansh.ai.data.models.AnshTask
 import com.ansh.ai.data.models.AnshThemeMode
 import com.ansh.ai.data.models.AnshUiState
 import com.ansh.ai.data.models.ArtifactItem
 import com.ansh.ai.data.models.CameraAnalysisState
 import com.ansh.ai.data.models.CastDeviceItem
 import com.ansh.ai.data.models.ChatMessage
+import com.ansh.ai.data.models.ClipboardClip
+import com.ansh.ai.data.models.DeepResearchState
+import com.ansh.ai.data.models.DocIntelligenceState
+import com.ansh.ai.data.models.FileAssistantState
 import com.ansh.ai.data.models.GeminiVoice
 import com.ansh.ai.data.models.MemoryEntry
 import com.ansh.ai.data.models.MessageRole
+import com.ansh.ai.data.models.NotificationDigestItem
 import com.ansh.ai.data.models.PendingToolConfirmation
 import com.ansh.ai.data.models.ScreenShareState
 import com.ansh.ai.data.models.SpeechLanguage
 import com.ansh.ai.data.models.SttProvider
+import com.ansh.ai.data.models.TaskPriority
 import com.ansh.ai.data.models.ToolActionRecord
 import com.ansh.ai.data.models.ToolRisk
 import com.ansh.ai.data.models.VoiceSnapshot
+import com.ansh.ai.data.models.VoiceSpeed
 import com.ansh.ai.data.models.VoiceState
+import com.ansh.ai.data.models.VoiceStyle
+import com.ansh.ai.data.models.WorkspaceState
 import com.ansh.ai.data.preferences.AnshPreferences
 import com.ansh.ai.data.repository.ChatRepository
+import com.ansh.ai.data.repository.DailyBriefingBuilder
 import com.ansh.ai.data.repository.DeviceStatusRepository
+import com.ansh.ai.data.repository.DirectWebSearch
+import com.ansh.ai.data.repository.DocumentBuilders
+import com.ansh.ai.data.repository.DocumentIntelligence
 import com.ansh.ai.data.repository.ScheduleRepository
 import com.ansh.ai.data.repository.SecretKeyRepository
 import com.ansh.ai.integration.RustBridge
@@ -46,8 +64,12 @@ import com.ansh.ai.platform.security.BiometricHelper
 import com.ansh.ai.platform.tools.AnshToolRegistry
 import com.ansh.ai.platform.tools.LocalToolRouter
 import com.ansh.ai.platform.vision.VisionAnalyzer
+import com.ansh.ai.platform.wake.AnshWakeWordService
 import com.jarvis.phone.AnshNativeFacade
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.lang.ref.WeakReference
+import java.nio.charset.StandardCharsets
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -71,11 +93,15 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
     private val statusRepo = DeviceStatusRepository(appCtx)
     private val scheduleRepo = ScheduleRepository(appCtx)
     private val chatRepo = ChatRepository(appCtx, prefs)
+    private val docIntel = DocumentIntelligence(appCtx)
     private val authRepo = AuthRepository(appCtx)
     val authState: StateFlow<AuthUiState> = authRepo.state
 
     private val _uiState = MutableStateFlow(AnshUiState())
     val uiState: StateFlow<AnshUiState> = _uiState.asStateFlow()
+
+    private val _workspaceState = MutableStateFlow(WorkspaceState())
+    val workspaceState: StateFlow<WorkspaceState> = _workspaceState.asStateFlow()
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val events: SharedFlow<String> = _events.asSharedFlow()
@@ -92,15 +118,18 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
         context = appCtx,
         geminiKeyProvider = { secretRepo.readForRequest("geminiKey") },
         geminiVoiceProvider = { _uiState.value.geminiVoice },
+        whisperModeProvider = { _uiState.value.whisperMode },
         systemPromptProvider = {
-            val memories = _uiState.value.memories.takeLast(12)
+            val s = _uiState.value
+            val memories = s.memories.takeLast(12)
             val memText = if (memories.isEmpty()) "" else {
                 "\nUser memory:\n" + memories.joinToString("\n") { "- [${it.category}] ${it.content}" }
             }
-            "You are ANSH, a smart personal AI voice assistant built for ${_uiState.value.userName} by Anshu Dubey. " +
-                "You can control this Android phone via the declared functions (flashlight, apps, volume, media, timer, alarm, wifi/bluetooth settings, dnd, ringer, brightness). " +
-                "Whenever the user asks for a phone action, call the matching tool immediately and then briefly confirm the result in voice. " +
-                "Keep replies warm, natural, crisp, and conversational.$memText"
+            val whisperNote = if (s.whisperMode) " Whisper Mode is ON: speak very softly and briefly." else ""
+            "You are ANSH, a smart personal AI voice assistant built for ${s.userName} by Anshu Dubey. " +
+                "${s.voiceStyle.instruction} ${s.voiceSpeed.instruction}$whisperNote " +
+                "You can control this Android phone via the declared functions (flashlight, apps, volume, media, timer, alarm, wifi/bluetooth settings, dnd, ringer, brightness, web_search). " +
+                "Whenever the user asks for a phone action or live web lookup, call the matching tool immediately and briefly confirm the result in voice.$memText"
         },
         onTurnTranscript = { userText, assistantText ->
             val now = System.currentTimeMillis()
@@ -165,6 +194,18 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
         AnshNotificationManager.initialize(appCtx)
         loadInitialState()
         viewModelScope.launch { authRepo.restoreSession() }
+        // Keep wake-word toggle immediately synced with live service state.
+        viewModelScope.launch {
+            AnshWakeWordService.running.collect { isRunning ->
+                _uiState.update {
+                    it.copy(
+                        permissions = it.permissions.copy(
+                            wakeWordRunning = isRunning || AnshNativeFacade.isWakeWordRunning(),
+                        ),
+                    )
+                }
+            }
+        }
         // Auto-personalize greeting for any user signing in with Google.
         viewModelScope.launch {
             authRepo.state
@@ -240,6 +281,9 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
             userName = prefs.userName,
             speechLanguage = prefs.speechLanguage,
             geminiVoice = prefs.geminiVoice,
+            voiceStyle = prefs.voiceStyle,
+            voiceSpeed = prefs.voiceSpeed,
+            whisperMode = prefs.whisperMode,
             sttProvider = SttProvider.GEMINI_LIVE,
             speakReplies = prefs.speakReplies,
             notificationsEnabled = prefs.notificationsEnabled,
@@ -254,6 +298,10 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
             val messages = prefs.loadMessages()
             val memories = prefs.loadMemories()
             val artifacts = prefs.loadArtifacts()
+            val tasks = prefs.loadTasks()
+            val clips = prefs.loadClips()
+            val indexedDocs = docIntel.listDocuments()
+            val apps = AnshNativeFacade.getInstalledLaunchableApps(appCtx)
             val routines = scheduleRepo.loadRoutines()
             val reminders = scheduleRepo.loadReminders()
             val providers = secretRepo.loadStatuses()
@@ -264,6 +312,19 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
             val (battery, charging) = statusRepo.readBattery()
             val deviceSections = cachedDeviceSections ?: DeviceInfoProvider.collectAll(appCtx).also {
                 cachedDeviceSections = it
+            }
+            _workspaceState.update {
+                it.copy(
+                    tasks = tasks,
+                    clips = clips,
+                    apps = apps,
+                    weatherCity = prefs.weatherCity,
+                    includeNotificationsInBriefing = prefs.includeNotificationsInBriefing,
+                    docIntel = DocIntelligenceState(
+                        docs = indexedDocs,
+                        activeDocId = indexedDocs.firstOrNull()?.id,
+                    ),
+                )
             }
             _uiState.update {
                 it.copy(
@@ -334,6 +395,36 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(geminiVoice = voice) }
     }
 
+    fun setVoiceStyle(style: VoiceStyle) {
+        prefs.voiceStyle = style
+        _uiState.update { it.copy(voiceStyle = style) }
+    }
+
+    fun setVoiceSpeed(speed: VoiceSpeed) {
+        prefs.voiceSpeed = speed
+        _uiState.update { it.copy(voiceSpeed = speed) }
+    }
+
+    fun setWhisperMode(enabled: Boolean) {
+        prefs.whisperMode = enabled
+        voiceEngine.applyWhisperVolume(enabled)
+        _uiState.update { it.copy(whisperMode = enabled) }
+        _events.tryEmit(if (enabled) "Whisper Mode ON (soft output)." else "Whisper Mode OFF.")
+    }
+
+    fun speakPlainText(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        if (secretRepo.readForRequest("geminiKey") == null) {
+            _events.tryEmit("Add a Gemini API key in Settings to read aloud with Gemini Live.")
+            return
+        }
+        voiceEngine.speakViaLive(
+            "Read this aloud naturally and clearly without extra commentary: ${clean.take(900)}",
+            _uiState.value.speechLanguage,
+        )
+    }
+
     fun setSttProvider(provider: SttProvider) {
         prefs.sttProvider = SttProvider.GEMINI_LIVE
         _uiState.update { it.copy(sttProvider = SttProvider.GEMINI_LIVE) }
@@ -364,6 +455,8 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
         if (active) {
             voiceEngine.stopSession()
         } else {
+            // Release wake-word recognizer so Gemini Live gets exclusive mic access.
+            if (AnshWakeWordService.running.value) AnshWakeWordService.stop(appCtx)
             voiceEngine.setMuted(false)
             voiceEngine.startLiveSession(_uiState.value.speechLanguage, streamMic = true)
         }
@@ -857,22 +950,679 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
     fun emergencyStop() {
         voiceEngine.stopSession()
         ScreenShareService.stop(appCtx)
+        AnshWakeWordService.stop(appCtx)
+        AnshNativeFacade.stopWakeWord(appCtx)
         AnshNativeFacade.triggerEmergencyStop()
         AnshNativeFacade.updateDynamicIsland(appCtx, false, false, false, "idle", "", "")
         _uiState.update { it.copy(dynamicIslandPreview = false, pendingConfirmation = null) }
         _events.tryEmit("Emergency STOP signaled.")
     }
 
-    fun stopWakeWord() {
-        AnshNativeFacade.stopWakeWord(appCtx)
+    fun toggleWakeWord(enable: Boolean) {
+        if (enable) {
+            if (!_uiState.value.permissions.microphone) {
+                _events.tryEmit("Allow Mic permission first to enable wake word.")
+                return
+            }
+            AnshWakeWordService.start(appCtx)
+            _events.tryEmit("Listening for: Ansh, Hey Ansh, Listen, Suno, AI")
+        } else {
+            AnshWakeWordService.stop(appCtx)
+            AnshNativeFacade.stopWakeWord(appCtx)
+            _events.tryEmit("Wake-word listener stopped.")
+        }
         refreshSystemState()
-        _events.tryEmit("Wake-word service stopped.")
+    }
+
+    fun stopWakeWord() {
+        toggleWakeWord(false)
     }
 
     fun openAccessibilitySettings() = AnshNativeFacade.openAccessibilitySettings(appCtx)
     fun openOverlaySettings() = AnshNativeFacade.openOverlaySettings(appCtx)
     fun openNotificationListenerSettings() = AnshNativeFacade.openNotificationListenerSettings(appCtx)
     fun openAppDetailsSettings() = AnshNativeFacade.openAppDetailsSettings(appCtx)
+
+    // ── Workspace & Productivity Modules ──
+
+    fun addTask(title: String, dueLabel: String, priority: TaskPriority) {
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        val item = AnshTask(
+            id = UUID.randomUUID().toString(),
+            title = clean,
+            dueLabel = dueLabel.trim(),
+            priority = priority,
+            done = false,
+            createdAtMs = System.currentTimeMillis(),
+        )
+        val next = listOf(item) + _workspaceState.value.tasks
+        _workspaceState.update { it.copy(tasks = next) }
+        viewModelScope.launch(Dispatchers.IO) { prefs.saveTasks(next) }
+        _events.tryEmit("Task added.")
+    }
+
+    fun toggleTask(id: String) {
+        val next = _workspaceState.value.tasks.map { if (it.id == id) it.copy(done = !it.done) else it }
+        _workspaceState.update { it.copy(tasks = next) }
+        viewModelScope.launch(Dispatchers.IO) { prefs.saveTasks(next) }
+    }
+
+    fun deleteTask(id: String) {
+        val next = _workspaceState.value.tasks.filterNot { it.id == id }
+        _workspaceState.update { it.copy(tasks = next) }
+        viewModelScope.launch(Dispatchers.IO) { prefs.saveTasks(next) }
+    }
+
+    fun captureClipboard() {
+        val cm = appCtx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val text = cm.primaryClip?.getItemAt(0)?.coerceToText(appCtx)?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) {
+            _events.tryEmit("Clipboard is empty or unreadable right now.")
+            return
+        }
+        val existing = _workspaceState.value.clips
+        if (existing.firstOrNull()?.text == text) {
+            _events.tryEmit("Already captured.")
+            return
+        }
+        val next = (listOf(
+            ClipboardClip(
+                id = UUID.randomUUID().toString(),
+                text = text.take(4000),
+                tag = "Clip",
+                savedAtMs = System.currentTimeMillis(),
+            ),
+        ) + existing).take(60)
+        _workspaceState.update { it.copy(clips = next) }
+        viewModelScope.launch(Dispatchers.IO) { prefs.saveClips(next) }
+        _events.tryEmit("Captured from clipboard.")
+    }
+
+    fun deleteClip(id: String) {
+        val next = _workspaceState.value.clips.filterNot { it.id == id }
+        _workspaceState.update { it.copy(clips = next) }
+        viewModelScope.launch(Dispatchers.IO) { prefs.saveClips(next) }
+    }
+
+    fun summarizeClip(text: String) {
+        viewModelScope.launch {
+            val res = chatRepo.generateUtilityText(
+                prompt = "Summarize this copied snippet in 2 crisp bullet points:\n${text.take(2500)}",
+                systemHint = "Be concise and clear.",
+            )
+            res.onSuccess { summary ->
+                addMemory("Clipboard Summary", summary)
+            }.onFailure { err ->
+                _events.tryEmit(err.message ?: "Could not summarize clip.")
+            }
+        }
+    }
+
+    fun loadInstalledApps() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val apps = AnshNativeFacade.getInstalledLaunchableApps(appCtx)
+            _workspaceState.update { it.copy(apps = apps) }
+            _events.tryEmit("Indexed ${apps.size} apps.")
+        }
+    }
+
+    fun launchInstalledApp(packageName: String) {
+        val ok = AnshNativeFacade.launchAppByPackage(appCtx, packageName)
+        if (!ok) _events.tryEmit("Could not launch app.")
+    }
+
+    fun openGoogleHome() {
+        val ok = AnshNativeFacade.launchAppByPackage(appCtx, "com.google.android.apps.chromecast.app")
+        if (!ok) _events.tryEmit("Google Home app is not installed — use PC & TV Control instead.")
+    }
+
+    fun openCalendarInsert(title: String, location: String) {
+        val intent = Intent(Intent.ACTION_INSERT).apply {
+            data = CalendarContract.Events.CONTENT_URI
+            putExtra(CalendarContract.Events.TITLE, title.trim().ifEmpty { "ANSH Event" })
+            if (location.isNotBlank()) putExtra(CalendarContract.Events.EVENT_LOCATION, location.trim())
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val ok = runCatching { appCtx.startActivity(intent); true }.getOrDefault(false)
+        if (!ok) _events.tryEmit("No Calendar app available.")
+    }
+
+    fun openCalendarView() {
+        val uri = CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build()
+        val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val ok = runCatching { appCtx.startActivity(intent); true }.getOrDefault(false)
+        if (!ok) _events.tryEmit("No Calendar app available.")
+    }
+
+    fun openQuickSetting(action: String) {
+        val intent = when (action) {
+            "wifi" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Intent(Settings.Panel.ACTION_WIFI) else Intent(Settings.ACTION_WIFI_SETTINGS)
+            "internet" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY) else Intent(Settings.ACTION_WIRELESS_SETTINGS)
+            "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+            "display" -> Intent(Settings.ACTION_DISPLAY_SETTINGS)
+            "sound" -> Intent(Settings.ACTION_SOUND_SETTINGS)
+            "battery" -> Intent(Intent.ACTION_POWER_USAGE_SUMMARY)
+            "dnd" -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+            "accessibility" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            else -> Intent(Settings.ACTION_SETTINGS)
+        }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val ok = runCatching { appCtx.startActivity(intent); true }.getOrDefault(false)
+        if (!ok) {
+            runCatching { appCtx.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+    }
+
+    fun refreshNotificationsSummary() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val raw = AnshNativeFacade.getActiveNotificationsJson()
+            val arr = runCatching { JSONArray(raw) }.getOrNull() ?: JSONArray()
+            val highRegex = Regex("\\b(otp|code|bank|urgent|missed call|call|alert|whatsapp|message|dm|security)\\b", RegexOption.IGNORE_CASE)
+            val medRegex = Regex("\\b(mail|email|calendar|meeting|reminder|delivery|order)\\b", RegexOption.IGNORE_CASE)
+            val items = (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val app = o.optString("app")
+                val title = o.optString("title")
+                val text = o.optString("text")
+                val combined = "$title $text"
+                val priority = when {
+                    highRegex.containsMatchIn(combined) -> "HIGH"
+                    medRegex.containsMatchIn(combined) -> "MEDIUM"
+                    else -> "LOW"
+                }
+                NotificationDigestItem(app = app, title = title, text = text, priority = priority, postTime = o.optLong("postTime", 0L))
+            }.sortedBy {
+                when (it.priority) {
+                    "HIGH" -> 0
+                    "MEDIUM" -> 1
+                    else -> 2
+                }
+            }
+            val summary = if (items.isEmpty()) {
+                "No active notifications right now."
+            } else {
+                val prompt = "Summarize these ${items.size} Android notifications in 3 concise priority bullets:\n" +
+                    items.take(15).joinToString("\n") { "[${it.priority}] ${it.title}: ${it.text}" }
+                chatRepo.generateUtilityText(prompt, "Keep it brief and scannable.").getOrElse {
+                    "${items.count { it.priority == "HIGH" }} high · ${items.count { it.priority == "MEDIUM" }} medium · ${items.count { it.priority == "LOW" }} low priority notifications."
+                }
+            }
+            _workspaceState.update { it.copy(notifications = items, notificationSummary = summary) }
+        }
+    }
+
+    fun runDeepResearch(query: String) {
+        val clean = query.trim()
+        if (clean.isEmpty() || _workspaceState.value.research.isRunning) return
+        viewModelScope.launch {
+            _workspaceState.update {
+                it.copy(research = DeepResearchState(isRunning = true, statusText = "Step 1/3 · Searching live web sources..."))
+            }
+            val pass1 = DirectWebSearch.search(clean, maxResults = 6)
+            _workspaceState.update {
+                it.copy(research = it.research.copy(statusText = "Step 2/3 · Gathering deeper context & comparisons..."))
+            }
+            val pass2 = DirectWebSearch.search("$clean analysis key details 2026", maxResults = 5)
+            val merged = (pass1 + pass2).distinctBy { it.url.ifBlank { it.title } }.take(10)
+            if (merged.isEmpty()) {
+                _workspaceState.update {
+                    it.copy(research = DeepResearchState(isRunning = false, error = "No live web sources returned. Check your internet connection."))
+                }
+                return@launch
+            }
+            _workspaceState.update {
+                it.copy(
+                    research = it.research.copy(
+                        statusText = "Step 3/3 · Synthesizing report from ${merged.size} sources...",
+                        sources = merged.map { r -> r.title to r.url },
+                    ),
+                )
+            }
+            val sourceBlock = DirectWebSearch.formatForPrompt(merged)
+            val reportRes = chatRepo.generateUtilityText(
+                prompt = "Question: $clean\n\n$sourceBlock\n\nWrite a structured research report with: 1) Executive Summary, 2) Key Findings, 3) Trade-offs / Risks, 4) Actionable Takeaway. Cite source numbers like [1].",
+                systemHint = "You are a rigorous research analyst. Never invent facts beyond the provided sources.",
+            )
+            val report = reportRes.getOrElse { DirectWebSearch.formatForToolReply(merged) }
+            _workspaceState.update {
+                it.copy(
+                    research = DeepResearchState(
+                        isRunning = false,
+                        statusText = "Complete · ${merged.size} sources analyzed",
+                        report = report,
+                        sources = merged.map { r -> r.title to r.url },
+                    ),
+                )
+            }
+        }
+    }
+
+    fun setWeatherCity(city: String) {
+        prefs.weatherCity = city
+        _workspaceState.update { it.copy(weatherCity = city.trim()) }
+        _events.tryEmit(if (city.isBlank()) "Weather city cleared." else "Weather set to ${city.trim()}.")
+    }
+
+    fun setIncludeNotificationsInBriefing(enabled: Boolean) {
+        prefs.includeNotificationsInBriefing = enabled
+        _workspaceState.update { it.copy(includeNotificationsInBriefing = enabled) }
+    }
+
+    fun buildDailyBriefing() {
+        if (_workspaceState.value.isBuildingBriefing) return
+        viewModelScope.launch {
+            val tStart = android.os.SystemClock.elapsedRealtime()
+            _workspaceState.update { it.copy(isBuildingBriefing = true) }
+            val s = _uiState.value
+            val ws = _workspaceState.value
+            val collected = DailyBriefingBuilder.collect(
+                context = appCtx,
+                userName = s.userName,
+                tasks = ws.tasks,
+                reminders = s.reminders,
+                routines = s.routines,
+                memories = s.memories,
+                includeNotifications = ws.includeNotificationsInBriefing,
+                hasNotificationAccess = s.permissions.notificationListener,
+                weatherCity = ws.weatherCity,
+            )
+            val aiRes = chatRepo.generateUtilityText(
+                prompt = "${collected.promptBlock}\nWrite an organized, natural daily briefing in 4-6 short spoken-friendly lines mentioning counts for tasks, reminders, calendar, routines, weather (if available), approved notifications, and last project update. Never invent missing items.",
+                systemHint = "Speak warmly and concisely in ${s.speechLanguage.label}.",
+            )
+            val totalMs = (android.os.SystemClock.elapsedRealtime() - tStart).coerceAtLeast(1L)
+            val text = aiRes.getOrElse { collected.text }
+            _workspaceState.update {
+                it.copy(
+                    isBuildingBriefing = false,
+                    dailyBriefing = text,
+                    briefingSources = collected.sources.copy(totalMs = totalMs),
+                )
+            }
+        }
+    }
+
+    // ── Local-First Document Intelligence ──
+
+    fun importDocumentIntel(uri: Uri) {
+        if (_workspaceState.value.docIntel.isProcessing) return
+        viewModelScope.launch {
+            _workspaceState.update {
+                it.copy(docIntel = it.docIntel.copy(isProcessing = true, statusText = "Starting import...", error = null))
+            }
+            val result = docIntel.importDocument(uri) { step ->
+                _workspaceState.update {
+                    it.copy(docIntel = it.docIntel.copy(statusText = step))
+                }
+            }
+            result.onSuccess { meta ->
+                val docs = docIntel.listDocuments()
+                _workspaceState.update {
+                    it.copy(
+                        docIntel = it.docIntel.copy(
+                            docs = docs,
+                            activeDocId = meta.id,
+                            isProcessing = false,
+                            statusText = "Indexed ${meta.pageCount} page(s), ${meta.chunkCount} chunks in ${meta.importMs} ms" +
+                                if (meta.ocrPages > 0) " (${meta.ocrPages} OCR)" else "",
+                            answerText = "",
+                            summaryText = "",
+                            keyPointsText = "",
+                            chaptersText = "",
+                            searchHits = emptyList(),
+                            error = null,
+                        ),
+                    )
+                }
+                _events.tryEmit("Indexed ${meta.fileName}.")
+            }.onFailure { err ->
+                _workspaceState.update {
+                    it.copy(
+                        docIntel = it.docIntel.copy(
+                            isProcessing = false,
+                            statusText = "",
+                            error = err.message ?: "Document import failed.",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectDocIntel(docId: String) {
+        _workspaceState.update {
+            it.copy(
+                docIntel = it.docIntel.copy(
+                    activeDocId = docId,
+                    answerText = "",
+                    summaryText = "",
+                    keyPointsText = "",
+                    chaptersText = "",
+                    searchHits = emptyList(),
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun deleteDocIntel(docId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            docIntel.deleteDocument(docId)
+            val remaining = docIntel.listDocuments()
+            _workspaceState.update {
+                it.copy(
+                    docIntel = it.docIntel.copy(
+                        docs = remaining,
+                        activeDocId = remaining.firstOrNull()?.id,
+                        answerText = "",
+                        summaryText = "",
+                        keyPointsText = "",
+                        chaptersText = "",
+                        searchHits = emptyList(),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun searchDocIntel(query: String) {
+        val docId = _workspaceState.value.docIntel.activeDocId ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val (hits, ms) = docIntel.search(docId, query, limit = 8)
+            _workspaceState.update {
+                it.copy(
+                    docIntel = it.docIntel.copy(
+                        searchHits = hits,
+                        lastQueryMs = ms,
+                        statusText = "${hits.size} local match(es) in $ms ms",
+                        error = null,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun askDocIntel(question: String) {
+        val docId = _workspaceState.value.docIntel.activeDocId ?: return
+        val clean = question.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            _workspaceState.update {
+                it.copy(docIntel = it.docIntel.copy(isProcessing = true, statusText = "Retrieving local page excerpts...", error = null))
+            }
+            val (context, queryMs) = withContext(Dispatchers.IO) { docIntel.buildContextForQuestion(docId, clean, maxChunks = 5) }
+            if (context.isBlank()) {
+                _workspaceState.update {
+                    it.copy(
+                        docIntel = it.docIntel.copy(
+                            isProcessing = false,
+                            lastQueryMs = queryMs,
+                            answerText = "No matching passages found in the indexed document.",
+                        ),
+                    )
+                }
+                return@launch
+            }
+            val aiRes = chatRepo.generateUtilityText(
+                prompt = "Answer strictly from these document excerpts. Always cite exact page references like [Page 3]. If not stated, say so honestly.\n\nExcerpts:\n$context\n\nQuestion: $clean",
+                systemHint = "You are a precise document analyst. Cite [Page N] for every factual claim.",
+            )
+            val answer = aiRes.getOrElse { "Offline / no AI key — matching excerpts:\n\n$context" }
+            _workspaceState.update {
+                it.copy(
+                    docIntel = it.docIntel.copy(
+                        isProcessing = false,
+                        lastQueryMs = queryMs,
+                        statusText = "Answered using local retrieval ($queryMs ms)",
+                        answerText = answer,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun summarizeDocIntel() {
+        val docId = _workspaceState.value.docIntel.activeDocId ?: return
+        viewModelScope.launch {
+            _workspaceState.update {
+                it.copy(docIntel = it.docIntel.copy(isProcessing = true, statusText = "Summarizing document...", error = null))
+            }
+            val context = withContext(Dispatchers.IO) { docIntel.buildOverviewContext(docId) }
+            val aiRes = chatRepo.generateUtilityText(
+                prompt = "Write a clear executive summary of this document citing page numbers like [Page 2]:\n\n$context",
+                systemHint = "Be structured and accurate.",
+            )
+            _workspaceState.update {
+                it.copy(
+                    docIntel = it.docIntel.copy(
+                        isProcessing = false,
+                        statusText = "Summary ready",
+                        summaryText = aiRes.getOrElse { "Add a Gemini/Groq key for AI summary.\n\nPreview:\n${context.take(1200)}" },
+                    ),
+                )
+            }
+        }
+    }
+
+    fun extractDocKeyPoints() {
+        val docId = _workspaceState.value.docIntel.activeDocId ?: return
+        viewModelScope.launch {
+            _workspaceState.update {
+                it.copy(docIntel = it.docIntel.copy(isProcessing = true, statusText = "Extracting key points...", error = null))
+            }
+            val context = withContext(Dispatchers.IO) { docIntel.buildOverviewContext(docId) }
+            val aiRes = chatRepo.generateUtilityText(
+                prompt = "Extract 6-10 concise key points from this document, each with its page reference [Page N]:\n\n$context",
+                systemHint = "Use crisp bullet points with exact page citations.",
+            )
+            _workspaceState.update {
+                it.copy(
+                    docIntel = it.docIntel.copy(
+                        isProcessing = false,
+                        statusText = "Key points extracted",
+                        keyPointsText = aiRes.getOrElse { "Add a Gemini/Groq key for AI key-point extraction." },
+                    ),
+                )
+            }
+        }
+    }
+
+    fun summarizeDocChapters() {
+        val docId = _workspaceState.value.docIntel.activeDocId ?: return
+        viewModelScope.launch {
+            _workspaceState.update {
+                it.copy(docIntel = it.docIntel.copy(isProcessing = true, statusText = "Summarizing chapters...", error = null))
+            }
+            val digest = withContext(Dispatchers.IO) { docIntel.buildChapterDigestInput(docId) }
+            val aiRes = chatRepo.generateUtilityText(
+                prompt = "Summarize each chapter/section below in 2 concise lines with page range:\n\n$digest",
+                systemHint = "Stay faithful to the provided chapter excerpts.",
+            )
+            _workspaceState.update {
+                it.copy(
+                    docIntel = it.docIntel.copy(
+                        isProcessing = false,
+                        statusText = "Chapter summaries ready",
+                        chaptersText = aiRes.getOrElse { digest.take(2000) },
+                    ),
+                )
+            }
+        }
+    }
+
+    fun draftEmail(to: String, subject: String, context: String, tone: String) {
+        if (context.isBlank() || _workspaceState.value.isDraftingEmail) return
+        viewModelScope.launch {
+            _workspaceState.update { it.copy(isDraftingEmail = true) }
+            val prompt = "Write a $tone email body only (no meta commentary).\nTo: $to\nSubject: $subject\nContext: $context\nSign off as ${_uiState.value.userName}."
+            val res = chatRepo.generateUtilityText(prompt, "Write clear, polished emails.")
+            res.onSuccess { draft ->
+                _workspaceState.update { it.copy(isDraftingEmail = false, emailDraft = draft) }
+            }.onFailure { err ->
+                _workspaceState.update { it.copy(isDraftingEmail = false) }
+                _events.tryEmit(err.message ?: "Email draft failed.")
+            }
+        }
+    }
+
+    fun organizeVoiceNote(transcript: String) {
+        val clean = transcript.trim()
+        if (clean.isEmpty() || _workspaceState.value.isOrganizingNote) return
+        viewModelScope.launch {
+            _workspaceState.update { it.copy(isOrganizingNote = true) }
+            val prompt = """
+Organize this voice/meeting transcript cleanly into:
+SUMMARY:
+- concise bullets
+TASKS:
+- action item 1 (or None)
+
+Transcript:
+${clean.take(4000)}
+            """.trimIndent()
+            val res = chatRepo.generateUtilityText(prompt, "Be precise and extract only real action items.")
+            res.onSuccess { output ->
+                _workspaceState.update { it.copy(isOrganizingNote = false, voiceNoteResult = output) }
+                addMemory("Voice Note", output.take(600))
+                val tasksPart = output.substringAfter("TASKS:", "").trim()
+                val extracted = tasksPart.lines()
+                    .map { it.trim().removePrefix("-").removePrefix("•").removePrefix("*").trim() }
+                    .filter { it.length >= 4 && !it.equals("none", ignoreCase = true) }
+                    .take(6)
+                if (extracted.isNotEmpty()) {
+                    val now = System.currentTimeMillis()
+                    val added = extracted.map { line ->
+                        AnshTask(
+                            id = UUID.randomUUID().toString(),
+                            title = line.take(120),
+                            dueLabel = "From Voice Note",
+                            priority = TaskPriority.MEDIUM,
+                            done = false,
+                            createdAtMs = now,
+                        )
+                    }
+                    val next = added + _workspaceState.value.tasks
+                    _workspaceState.update { it.copy(tasks = next) }
+                    viewModelScope.launch(Dispatchers.IO) { prefs.saveTasks(next) }
+                    _events.tryEmit("Saved note & extracted ${added.size} task(s).")
+                }
+            }.onFailure { err ->
+                _workspaceState.update { it.copy(isOrganizingNote = false) }
+                _events.tryEmit(err.message ?: "Could not organize note.")
+            }
+        }
+    }
+
+    fun exportPdf(title: String, body: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { DocumentBuilders.createPdf(appCtx, title, body) }
+                .onSuccess { file -> shareExportFile(file, "application/pdf", "Share PDF") }
+                .onFailure { err -> _events.tryEmit("PDF export failed: ${err.message}") }
+        }
+    }
+
+    fun exportPptx(title: String, outline: String, expandWithAi: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val content = if (expandWithAi) {
+                _events.tryEmit("Building slides with AI...")
+                chatRepo.generateUtilityText(
+                    prompt = "Create a 5-slide presentation outline for '$title'. User notes: $outline.\nFormat strictly as:\n# Slide Title\n- bullet\n- bullet",
+                    systemHint = "Output only clean slide markdown with short bullets.",
+                ).getOrElse { outline.ifBlank { "# $title\n- Generated by ANSH" } }
+            } else {
+                outline
+            }
+            runCatching { DocumentBuilders.createPptx(appCtx, title, content) }
+                .onSuccess { file ->
+                    shareExportFile(
+                        file,
+                        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                        "Share PowerPoint Deck",
+                    )
+                }
+                .onFailure { err -> _events.tryEmit("PPTX export failed: ${err.message}") }
+        }
+    }
+
+    fun analyzeSpreadsheetUri(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _workspaceState.update { it.copy(isAnalyzingSheet = true) }
+            runCatching { readTextFromUri(uri, 256 * 1024) }
+                .onSuccess { (name, text) ->
+                    val stats = DocumentBuilders.analyzeCsv(name, text)
+                    val summaryPrompt = "Analyze these CSV stats in 3 crisp insights:\nFile: ${stats.fileName}\nRows: ${stats.rowCount}, Cols: ${stats.colCount}, Blanks: ${stats.blankCells}\nHeaders: ${stats.headers.joinToString(", ")}\n" +
+                        stats.numericStats.joinToString("\n") { "${it.name}: sum=${it.sum}, avg=${it.avg}, min=${it.min}, max=${it.max}" }
+                    val insights = chatRepo.generateUtilityText(summaryPrompt, "Provide practical spreadsheet insights.").getOrDefault("")
+                    _workspaceState.update { it.copy(isAnalyzingSheet = false, spreadsheet = stats.copy(aiInsights = insights)) }
+                }
+                .onFailure { err ->
+                    _workspaceState.update { it.copy(isAnalyzingSheet = false) }
+                    _events.tryEmit(err.message ?: "Failed to read CSV.")
+                }
+        }
+    }
+
+    fun loadAndSummarizeFileUri(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _workspaceState.update { it.copy(fileState = FileAssistantState(isSummarizing = true)) }
+            runCatching { readTextFromUri(uri, 64 * 1024) }
+                .onSuccess { (name, text) ->
+                    val snippet = text.take(400)
+                    val sum = chatRepo.generateUtilityText(
+                        prompt = "Summarize this file ($name) in 3 clear bullets:\n${text.take(6000)}",
+                        systemHint = "Be concise and accurate.",
+                    ).getOrDefault("Preview loaded — add a Gemini/Groq key for AI summarization.")
+                    _workspaceState.update {
+                        it.copy(fileState = FileAssistantState(fileName = name, charCount = text.length, snippet = snippet, summary = sum, isSummarizing = false))
+                    }
+                }
+                .onFailure { err ->
+                    _workspaceState.update { it.copy(fileState = FileAssistantState(isSummarizing = false)) }
+                    _events.tryEmit(err.message ?: "Could not read file.")
+                }
+        }
+    }
+
+    private fun readTextFromUri(uri: Uri, maxBytes: Int): Pair<String, String> {
+        var name = uri.lastPathSegment?.substringAfterLast('/').orEmpty().ifBlank { "document" }
+        runCatching {
+            appCtx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) c.getString(idx)?.takeIf { it.isNotBlank() }?.let { name = it }
+                }
+            }
+        }
+        val bytes = appCtx.contentResolver.openInputStream(uri)?.use { ins ->
+            val buf = ByteArrayOutputStream()
+            val chunk = ByteArray(4096)
+            var total = 0
+            while (total < maxBytes) {
+                val read = ins.read(chunk, 0, minOf(chunk.size, maxBytes - total))
+                if (read <= 0) break
+                buf.write(chunk, 0, read)
+                total += read
+            }
+            buf.toByteArray()
+        } ?: ByteArray(0)
+        val nulCount = bytes.take(512).count { it == 0.toByte() }
+        if (nulCount > 4) error("Binary file selected — choose a UTF-8 text or CSV file.")
+        return name to String(bytes, StandardCharsets.UTF_8)
+    }
+
+    private fun shareExportFile(file: File, mimeType: String, chooserTitle: String) {
+        val uri = FileProvider.getUriForFile(appCtx, "${appCtx.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching {
+            appCtx.startActivity(Intent.createChooser(intent, chooserTitle).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure { err ->
+            _events.tryEmit("Share failed: ${err.message}")
+        }
+    }
 
     private fun buildSupportDiagnostics(): String = buildString {
         appendLine("ANSH Bug / Support Report")

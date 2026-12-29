@@ -1,6 +1,7 @@
 package com.ansh.ai.notifications
 
 import android.Manifest
+import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.PackageManager
@@ -26,6 +27,14 @@ object AnshNotificationManager {
         }
     }
 
+    private fun notifySafely(context: Context, notificationId: Int, notification: Notification): Boolean =
+        try {
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+
     fun initialize(context: Context) {
         NotificationChannels.ensureAll(context)
     }
@@ -46,10 +55,7 @@ object AnshNotificationManager {
             message = message,
             allowInlineReply = allowInlineReply,
         )
-        return runCatching {
-            NotificationManagerCompat.from(context).notify(notificationId, notification)
-            true
-        }.getOrDefault(false)
+        return notifySafely(context, notificationId, notification)
     }
 
     fun postPictureUpdate(
@@ -68,10 +74,7 @@ object AnshNotificationManager {
             body = body,
             image = image,
         )
-        return runCatching {
-            NotificationManagerCompat.from(context).notify(notificationId, notification)
-            true
-        }.getOrDefault(false)
+        return notifySafely(context, notificationId, notification)
     }
 
     fun postTaskProgress(
@@ -98,10 +101,7 @@ object AnshNotificationManager {
             finished = finished,
             failed = failed,
         )
-        return runCatching {
-            NotificationManagerCompat.from(context).notify(notificationId, notification)
-            true
-        }.getOrDefault(false)
+        return notifySafely(context, notificationId, notification)
     }
 
     /** Posts a native CallStyle notification ONLY for legitimate active/incoming calls. */
@@ -123,10 +123,7 @@ object AnshNotificationManager {
             answerIntent = answerIntent,
             declineOrHangUpIntent = declineOrHangUpIntent,
         )
-        return runCatching {
-            NotificationManagerCompat.from(context).notify(notificationId, notification)
-            true
-        }.getOrDefault(false)
+        return notifySafely(context, notificationId, notification)
     }
 
     fun cancel(context: Context, notificationId: Int) {

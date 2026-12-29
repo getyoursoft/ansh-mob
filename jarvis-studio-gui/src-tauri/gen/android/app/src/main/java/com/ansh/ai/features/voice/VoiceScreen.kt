@@ -306,10 +306,25 @@ fun VoiceScreen(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "You can interrupt me anytime.",
+                text = voiceState.statusDetail.ifBlank { "You can interrupt me anytime." },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            val m = voiceState.metrics
+            if (m.sttMs > 0L || m.llmMs > 0L || m.ttsStartMs > 0L || m.bargeInCount > 0 || m.reconnectCount > 0) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = buildString {
+                        if (m.vadToSttMs > 0L) append("STT ${m.vadToSttMs}ms  ")
+                        if (m.llmMs > 0L) append("LLM ${m.llmMs}ms  ")
+                        if (m.ttsStartMs > 0L) append("TTFA ${m.ttsStartMs}ms  ")
+                        if (m.bargeInCount > 0) append("Cut×${m.bargeInCount}(${m.bargeInStopMs}ms)  ")
+                        if (m.reconnectCount > 0) append("Rec×${m.reconnectCount}")
+                    }.trim(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                )
+            }
         }
 
         Spacer(Modifier.height(16.dp))

@@ -1,0 +1,686 @@
+package com.ansh.ai.platform.voice
+
+import android.content.Context
+import android.os.SystemClock
+import android.util.Base64
+import com.ansh.ai.data.models.GeminiVoice
+import com.ansh.ai.data.models.SpeechLanguage
+import com.ansh.ai.data.models.VoiceSnapshot
+import com.ansh.ai.data.models.VoiceState
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Coordinates the 6 independent low-latency voice components on Gemini Live (`BidiGenerateContent`):
+ * - [AudioFocusController]: communication focus & headset/speaker routing
+ * - [AudioCaptureEngine]: off-UI-thread 16 kHz capture + lightweight VAD
+ * - [BargeInController]: sustained-speech interruption & immediate playback cut
+ * - [SpeechRecognitionEngine]: streaming input transcript + VAD→STT latency
+ * - [StreamingResponseEngine]: streaming output transcript + first-token/audio metrics
+ * - [StreamingTtsEngine]: independent 24 kHz PCM16 streaming playback + Whisper gain
+ *
+ * Includes exponential-backoff session recovery (up to 3 retries) while preserving
+ * recent conversation turns so disconnects don't wipe context. Zero secrets logged.
+ */
+class VoiceSessionManager(
+    context: Context,
+    private val geminiKeyProvider: () -> String?,
+    private val geminiVoiceProvider: () -> GeminiVoice,
+    private val whisperModeProvider: () -> Boolean = { false },
+    private val systemPromptProvider: () -> String,
+    private val onTurnTranscript: (userText: String, assistantText: String) -> Unit,
+    private val onToolCall: (suspend (toolId: String, value: Int, query: String, hour: Int, minute: Int) -> Pair<Boolean, String>)? = null,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .writeTimeout(12, TimeUnit.SECONDS)
+        .pingInterval(20, TimeUnit.SECONDS)
+        .build()
+
+    private val _snapshot = MutableStateFlow(VoiceSnapshot())
+    val snapshot: StateFlow<VoiceSnapshot> = _snapshot.asStateFlow()
+
+    private val focusController = AudioFocusController(
+        context = context,
+        onFocusLost = { permanent ->
+            if (permanent) {
+                stopSession()
+                _snapshot.update { it.copy(statusDetail = "Audio focus taken by another app.") }
+            } else {
+                val startMs = SystemClock.elapsedRealtime()
+                ttsEngine.cancelPlayback()
+                val stopMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
+                _snapshot.update {
+                    it.copy(
+                        state = if (streamMicWhenReady) VoiceState.LISTENING else VoiceState.INTERRUPTED,
+                        statusDetail = "Paused briefly for system audio.",
+                        metrics = it.metrics.copy(bargeInStopMs = stopMs),
+                    )
+                }
+            }
+        },
+    )
+    private val captureEngine = AudioCaptureEngine(scope)
+    private val bargeInController = BargeInController()
+    private val sttEngine = SpeechRecognitionEngine()
+    private val responseEngine = StreamingResponseEngine()
+    private val ttsEngine = StreamingTtsEngine(scope, whisperModeProvider)
+
+    // Independent async server-frame pipeline so WS callback returns immediately without stalling audio.
+    private val serverQueue = Channel<Pair<Long, String>>(capacity = 256)
+
+    private val sessionSeq = AtomicLong(0L)
+    private val setupComplete = AtomicBoolean(false)
+    private val userStopped = AtomicBoolean(true)
+    private val reconnectAttempts = AtomicInteger(0)
+
+    // Rolling memory of recent spoken turns for seamless session-recovery continuity.
+    private val recentTurns = ArrayDeque<Pair<String, String>>(MAX_CONTINUITY_TURNS)
+
+    @Volatile private var activeWs: WebSocket? = null
+    @Volatile private var activeModelIndex: Int = 0
+    @Volatile private var pendingPromptText: String? = null
+    @Volatile private var streamMicWhenReady: Boolean = true
+    @Volatile private var activeLanguage: SpeechLanguage = SpeechLanguage.HINGLISH
+    @Volatile private var sessionOpenMs: Long = 0L
+
+    init {
+        scope.launch {
+            for ((gen, raw) in serverQueue) {
+                if (sessionSeq.get() != gen) continue
+                val ws = activeWs ?: continue
+                runCatching { handleServerMessage(gen, ws, raw) }
+            }
+        }
+    }
+
+    fun startLiveSession(
+        language: SpeechLanguage,
+        streamMic: Boolean = true,
+        initialPrompt: String? = null,
+    ) {
+        val key = geminiKeyProvider()?.trim().orEmpty()
+        if (key.isEmpty()) {
+            _snapshot.update {
+                it.copy(
+                    state = VoiceState.ERROR,
+                    isLiveConnected = false,
+                    statusDetail = "Missing Gemini key",
+                    errorMessage = "Gemini API key add karo (Settings → Keystore API keys) tab Gemini Live voice chalegi.",
+                )
+            }
+            return
+        }
+
+        userStopped.set(false)
+        reconnectAttempts.set(0)
+        val voice = geminiVoiceProvider()
+        activeLanguage = language
+        streamMicWhenReady = streamMic
+        pendingPromptText = initialPrompt?.trim()?.takeIf { it.isNotEmpty() }
+
+        val existing = activeWs
+        if (existing != null && setupComplete.get()) {
+            if (pendingPromptText != null) {
+                responseEngine.markTurnStart()
+                sendClientText(existing, pendingPromptText!!)
+                pendingPromptText = null
+            } else if (streamMic && !captureEngine.isRunning()) {
+                startMicCapture(sessionSeq.get(), existing)
+            }
+            return
+        }
+
+        activeModelIndex = 0
+        openSessionAttempt(key, voice, language, isRecovery = false)
+    }
+
+    fun speakViaLive(text: String, language: SpeechLanguage) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val existing = activeWs
+        if (existing != null && setupComplete.get()) {
+            responseEngine.markTurnStart()
+            _snapshot.update { it.copy(state = VoiceState.GENERATING_AUDIO, errorMessage = null, statusDetail = "Speaking reply...") }
+            sendClientText(existing, clean)
+        } else {
+            startLiveSession(language = language, streamMic = false, initialPrompt = clean)
+        }
+    }
+
+    fun setMuted(isMuted: Boolean) {
+        captureEngine.setMuted(isMuted)
+        _snapshot.update {
+            it.copy(
+                isMuted = isMuted,
+                rmsDb = if (isMuted) 0f else it.rmsDb,
+            )
+        }
+    }
+
+    fun applyWhisperVolume(enabled: Boolean) {
+        ttsEngine.applyWhisperGain(enabled)
+    }
+
+    fun stopSession() {
+        userStopped.set(true)
+        val deadGen = sessionSeq.incrementAndGet()
+        setupComplete.set(false)
+        pendingPromptText = null
+        activeWs?.let { ws ->
+            activeWs = null
+            runCatching { ws.close(1000, "user_stop") }
+        }
+        captureEngine.stop()
+        bargeInController.reset()
+        ttsEngine.release()
+        focusController.release()
+        sttEngine.reset()
+        responseEngine.reset()
+        _snapshot.update {
+            if (sessionSeq.get() == deadGen) {
+                it.copy(
+                    state = VoiceState.IDLE,
+                    isLiveConnected = false,
+                    rmsDb = 0f,
+                    errorMessage = null,
+                    statusDetail = "",
+                )
+            } else it
+        }
+    }
+
+    fun release() {
+        stopSession()
+        serverQueue.close()
+        scope.cancel()
+        client.dispatcher.executorService.shutdown()
+    }
+
+    private fun openSessionAttempt(
+        key: String,
+        voice: GeminiVoice,
+        language: SpeechLanguage,
+        isRecovery: Boolean,
+    ) {
+        val gen = sessionSeq.incrementAndGet()
+        setupComplete.set(false)
+        activeWs?.let { ws ->
+            activeWs = null
+            runCatching { ws.close(1000, "reopen") }
+        }
+        captureEngine.stop()
+        bargeInController.reset()
+
+        val modelName = LIVE_MODELS.getOrElse(activeModelIndex) { LIVE_MODELS.first() }
+        sessionOpenMs = SystemClock.elapsedRealtime()
+        responseEngine.markTurnStart(sessionOpenMs)
+
+        _snapshot.update {
+            it.copy(
+                state = VoiceState.THINKING,
+                isLiveConnected = false,
+                activeEngine = "Gemini Live",
+                activeVoice = voice.voiceName,
+                partialTranscript = "",
+                errorMessage = null,
+                statusDetail = if (isRecovery) {
+                    "Recovering session (${reconnectAttempts.get()}/$MAX_RECONNECTS)..."
+                } else {
+                    "Connecting..."
+                },
+                metrics = it.metrics.copy(
+                    lastSttEngine = "Gemini Live",
+                    lastTtsEngine = "Gemini Live (${voice.voiceName})",
+                ),
+            )
+        }
+
+        focusController.acquireAndRoute()
+        ttsEngine.prepare { sessionSeq.get() == gen }
+
+        val request = Request.Builder()
+            .url("$LIVE_WS_BASE?key=$key")
+            .build()
+
+        val ws = client.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (sessionSeq.get() != gen) {
+                    webSocket.close(1000, "stale")
+                    return
+                }
+                val setupPayload = buildSetupJson(modelName, voice, language).toString()
+                webSocket.send(setupPayload)
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (sessionSeq.get() != gen) return
+                serverQueue.trySend(gen to text)
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (sessionSeq.get() != gen || userStopped.get()) return
+                val code = response?.code ?: 0
+                if (code == 401 || code == 403) {
+                    failSession(gen, "Gemini API key rejected (HTTP $code). Check Settings → Keystore API keys.")
+                    return
+                }
+                if (!setupComplete.get() && activeModelIndex + 1 < LIVE_MODELS.size) {
+                    activeModelIndex += 1
+                    scope.launch { openSessionAttempt(key, voice, language, isRecovery = false) }
+                    return
+                }
+                attemptRecoveryOrFail(gen, key, voice, language, response?.message ?: t.message ?: "Connection dropped.")
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(code, null)
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (sessionSeq.get() != gen || userStopped.get()) return
+                if (!setupComplete.get() && activeModelIndex + 1 < LIVE_MODELS.size && code != 1000) {
+                    activeModelIndex += 1
+                    scope.launch { openSessionAttempt(key, voice, language, isRecovery = false) }
+                    return
+                }
+                if (code == 1000 || code == 1001) {
+                    stopSession()
+                } else {
+                    attemptRecoveryOrFail(gen, key, voice, language, reason.ifBlank { "Session closed ($code)" })
+                }
+            }
+        })
+        activeWs = ws
+    }
+
+    private fun attemptRecoveryOrFail(
+        gen: Long,
+        key: String,
+        voice: GeminiVoice,
+        language: SpeechLanguage,
+        reason: String,
+    ) {
+        if (userStopped.get() || sessionSeq.get() != gen) return
+        val attempt = reconnectAttempts.incrementAndGet()
+        if (attempt <= MAX_RECONNECTS) {
+            val backoffMs = (600L * (1L shl (attempt - 1))).coerceAtMost(3_000L)
+            _snapshot.update {
+                it.copy(
+                    state = VoiceState.THINKING,
+                    isLiveConnected = false,
+                    statusDetail = "Reconnecting ($attempt/$MAX_RECONNECTS)...",
+                    metrics = it.metrics.copy(reconnectCount = it.metrics.reconnectCount + 1),
+                )
+            }
+            scope.launch {
+                delay(backoffMs)
+                if (!userStopped.get() && sessionSeq.get() == gen) {
+                    openSessionAttempt(key, voice, language, isRecovery = true)
+                }
+            }
+        } else {
+            failSession(gen, "Gemini Live disconnected: $reason")
+        }
+    }
+
+    private fun handleServerMessage(gen: Long, webSocket: WebSocket, raw: String) {
+        val msg = runCatching { JSONObject(raw) }.getOrNull() ?: return
+
+        msg.optJSONObject("error")?.let { errObj ->
+            val errMsg = errObj.optString("message", "Gemini Live server error")
+            if (!setupComplete.get() && activeModelIndex + 1 < LIVE_MODELS.size) {
+                activeModelIndex += 1
+                val key = geminiKeyProvider()?.trim().orEmpty()
+                if (key.isNotEmpty()) {
+                    scope.launch { openSessionAttempt(key, geminiVoiceProvider(), activeLanguage, isRecovery = false) }
+                    return
+                }
+            }
+            failSession(gen, errMsg)
+            return
+        }
+
+        if (msg.has("setupComplete") || msg.has("bidiGenerateContentSetupComplete")) {
+            setupComplete.set(true)
+            reconnectAttempts.set(0)
+            val connectMs = (SystemClock.elapsedRealtime() - sessionOpenMs).coerceAtLeast(1L)
+            _snapshot.update {
+                it.copy(
+                    state = if (streamMicWhenReady) VoiceState.LISTENING else VoiceState.GENERATING_AUDIO,
+                    isLiveConnected = true,
+                    errorMessage = null,
+                    statusDetail = if (recentTurns.isNotEmpty()) "Live · Context restored" else "Live connected",
+                    metrics = it.metrics.copy(sttMs = connectMs),
+                )
+            }
+            pendingPromptText?.let { prompt ->
+                pendingPromptText = null
+                responseEngine.markTurnStart()
+                sendClientText(webSocket, prompt)
+            }
+            if (streamMicWhenReady) {
+                startMicCapture(gen, webSocket)
+            }
+            return
+        }
+
+        msg.optJSONObject("toolCall")?.optJSONArray("functionCalls")?.let { calls ->
+            val handler = onToolCall ?: return
+            scope.launch {
+                val responses = JSONArray()
+                for (i in 0 until calls.length()) {
+                    val fc = calls.optJSONObject(i) ?: continue
+                    val callId = fc.optString("id")
+                    val name = fc.optString("name")
+                    val args = fc.optJSONObject("args") ?: JSONObject()
+                    val (ok, summary) = runCatching {
+                        handler(
+                            name,
+                            args.optInt("value", args.optInt("minutes", 0)),
+                            args.optString("query", args.optString("app", "")),
+                            args.optInt("hour", -1),
+                            args.optInt("minute", 0),
+                        )
+                    }.getOrElse { false to (it.message ?: "Tool failed") }
+                    responses.put(
+                        JSONObject()
+                            .put("id", callId)
+                            .put("name", name)
+                            .put("response", JSONObject().put("ok", ok).put("summary", summary)),
+                    )
+                }
+                if (sessionSeq.get() == gen && responses.length() > 0) {
+                    webSocket.send(
+                        JSONObject().put("toolResponse", JSONObject().put("functionResponses", responses)).toString(),
+                    )
+                }
+            }
+            return
+        }
+
+        val serverContent = msg.optJSONObject("serverContent") ?: return
+
+        if (serverContent.optBoolean("interrupted", false)) {
+            triggerBargeInCut(gen, "Interrupted — listening")
+            return
+        }
+
+        serverContent.optJSONObject("inputTranscription")?.optString("text")?.takeIf { it.isNotEmpty() }?.let { chunk ->
+            val liveUser = sttEngine.appendChunk(chunk)
+            _snapshot.update {
+                it.copy(
+                    partialTranscript = liveUser,
+                    metrics = it.metrics.copy(vadToSttMs = sttEngine.lastVadToSttMs),
+                )
+            }
+        }
+
+        serverContent.optJSONObject("outputTranscription")?.optString("text")?.takeIf { it.isNotEmpty() }?.let { chunk ->
+            val liveReply = responseEngine.appendOutputChunk(chunk)
+            _snapshot.update {
+                it.copy(
+                    lastSpokenReply = liveReply,
+                    metrics = it.metrics.copy(llmMs = responseEngine.lastLlmFirstTokenMs),
+                )
+            }
+        }
+
+        val parts = serverContent.optJSONObject("modelTurn")?.optJSONArray("parts")
+        if (parts != null) {
+            for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                val inline = part.optJSONObject("inlineData") ?: part.optJSONObject("inline_data")
+                if (inline != null) {
+                    val mime = inline.optString("mimeType", inline.optString("mime_type", ""))
+                    val b64 = inline.optString("data", "")
+                    if (mime.startsWith("audio/pcm", ignoreCase = true) && b64.isNotEmpty()) {
+                        val pcm = runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull()
+                        if (pcm != null && pcm.isNotEmpty()) {
+                            val firstAudio = responseEngine.recordFirstAudioIfNeeded()
+                            if (firstAudio != null) {
+                                _snapshot.update {
+                                    it.copy(
+                                        state = VoiceState.SPEAKING,
+                                        statusDetail = "Speaking...",
+                                        metrics = it.metrics.copy(ttsStartMs = firstAudio, totalTurnMs = firstAudio),
+                                    )
+                                }
+                            } else if (!ttsEngine.isPlaying()) {
+                                _snapshot.update { it.copy(state = VoiceState.SPEAKING, statusDetail = "Speaking...") }
+                            }
+                            ttsEngine.enqueue(pcm)
+                        }
+                    }
+                }
+                part.optString("text").takeIf { it.isNotBlank() && responseEngine.isEmpty() }?.let { txt ->
+                    val reply = responseEngine.appendOutputChunk(txt)
+                    _snapshot.update { it.copy(lastSpokenReply = reply) }
+                }
+            }
+        }
+
+        if (serverContent.optBoolean("turnComplete", false)) {
+            val userText = sttEngine.consumeTurn()
+            val assistantText = responseEngine.consumeTurn()
+            if (userText.isNotEmpty() || assistantText.isNotEmpty()) {
+                synchronized(recentTurns) {
+                    if (recentTurns.size >= MAX_CONTINUITY_TURNS) recentTurns.removeFirst()
+                    recentTurns.addLast(userText to assistantText)
+                }
+                onTurnTranscript(userText, assistantText)
+            }
+            responseEngine.markTurnStart()
+            if (!streamMicWhenReady && ttsEngine.isPlaying()) {
+                scope.launch {
+                    while (ttsEngine.isPlaying() && sessionSeq.get() == gen && isActive) {
+                        delay(150L)
+                    }
+                    if (sessionSeq.get() == gen && !streamMicWhenReady) stopSession()
+                }
+            } else {
+                _snapshot.update {
+                    if (sessionSeq.get() == gen) {
+                        it.copy(
+                            state = if (streamMicWhenReady) VoiceState.LISTENING else VoiceState.IDLE,
+                            rmsDb = 0f,
+                            statusDetail = if (streamMicWhenReady) "Listening..." else "",
+                        )
+                    } else it
+                }
+            }
+        }
+    }
+
+    private fun triggerBargeInCut(gen: Long, detail: String) {
+        val t0 = SystemClock.elapsedRealtime()
+        ttsEngine.cancelPlayback()
+        responseEngine.reset()
+        val cutMs = (SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
+        _snapshot.update {
+            if (sessionSeq.get() == gen) {
+                it.copy(
+                    state = if (streamMicWhenReady) VoiceState.LISTENING else VoiceState.INTERRUPTED,
+                    statusDetail = detail,
+                    errorMessage = null,
+                    metrics = it.metrics.copy(
+                        bargeInStopMs = cutMs,
+                        bargeInCount = it.metrics.bargeInCount + 1,
+                    ),
+                )
+            } else it
+        }
+    }
+
+    private fun startMicCapture(gen: Long, webSocket: WebSocket) {
+        captureEngine.start(
+            sessionGuard = { sessionSeq.get() == gen && setupComplete.get() && !userStopped.get() },
+            onMeter = { level -> _snapshot.update { it.copy(rmsDb = level) } },
+            onError = { err -> failSession(gen, err) },
+            onFrame = { frame ->
+                if (frame.isSpeech) sttEngine.onSpeechOnset(frame.timestampMs)
+                val speaking = ttsEngine.isPlaying() || _snapshot.value.state == VoiceState.SPEAKING
+                if (bargeInController.onCaptureFrame(frame, speaking)) {
+                    triggerBargeInCut(gen, "Barge-in detected — listening")
+                }
+                val b64 = Base64.encodeToString(frame.bytes, Base64.NO_WRAP)
+                val packet = JSONObject()
+                    .put(
+                        "realtimeInput",
+                        JSONObject().put(
+                            "mediaChunks",
+                            JSONArray().put(
+                                JSONObject()
+                                    .put("mimeType", "audio/pcm;rate=${AudioCaptureEngine.SAMPLE_RATE}")
+                                    .put("data", b64),
+                            ),
+                        ),
+                    )
+                    .toString()
+                webSocket.send(packet)
+            },
+        )
+    }
+
+    private fun buildSetupJson(
+        modelName: String,
+        voice: GeminiVoice,
+        language: SpeechLanguage,
+    ): JSONObject {
+        val langHint = when (language) {
+            SpeechLanguage.HINGLISH -> "Speak naturally in crisp Hinglish (Hindi + English mix) with warm, crystal-clear pronunciation."
+            SpeechLanguage.HINDI -> "Speak clearly and naturally in Hindi matching the user's tone."
+            SpeechLanguage.ENGLISH_IN -> "Speak clearly in natural Indian English."
+            SpeechLanguage.ENGLISH_US -> "Speak clearly in natural English."
+        }
+        val continuityBlock = synchronized(recentTurns) {
+            if (recentTurns.isEmpty()) "" else {
+                "\nRecent conversation continuity (do not repeat, just keep context):\n" +
+                    recentTurns.takeLast(6).joinToString("\n") { (u, a) ->
+                        buildString {
+                            if (u.isNotBlank()) append("User: ${u.take(180)}")
+                            if (a.isNotBlank()) append(" | ANSH: ${a.take(180)}")
+                        }
+                    }
+            }
+        }
+        val sysPrompt = systemPromptProvider().trim() + "\n" + langHint + continuityBlock
+        return JSONObject().put(
+            "setup",
+            JSONObject()
+                .put("model", modelName)
+                .put(
+                    "generationConfig",
+                    JSONObject()
+                        .put("responseModalities", JSONArray().put("AUDIO"))
+                        .put(
+                            "speechConfig",
+                            JSONObject().put(
+                                "voiceConfig",
+                                JSONObject().put(
+                                    "prebuiltVoiceConfig",
+                                    JSONObject().put("voiceName", voice.voiceName),
+                                ),
+                            ),
+                        ),
+                )
+                .put(
+                    "systemInstruction",
+                    JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sysPrompt))),
+                )
+                .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", buildToolDeclarations())))
+                .put("inputAudioTranscription", JSONObject())
+                .put("outputAudioTranscription", JSONObject()),
+        )
+    }
+
+    private fun buildToolDeclarations(): JSONArray = JSONArray().apply {
+        fun decl(name: String, desc: String, params: JSONObject? = null) {
+            val obj = JSONObject().put("name", name).put("description", desc)
+            if (params != null) obj.put("parameters", params)
+            put(obj)
+        }
+        decl("flashlight_on", "Turn the phone flashlight/torch ON.")
+        decl("flashlight_off", "Turn the phone flashlight/torch OFF.")
+        decl("volume_up", "Raise phone media volume.")
+        decl("volume_down", "Lower phone media volume.")
+        decl("mute", "Mute phone media volume.")
+        decl("unmute", "Unmute phone media volume.")
+        decl("media_play_pause", "Play or pause current music/media.")
+        decl("media_next", "Skip to the next song/track.")
+        decl("media_previous", "Go to the previous song/track.")
+        decl("dnd_on", "Turn Do Not Disturb ON.")
+        decl("dnd_off", "Turn Do Not Disturb OFF.")
+        decl("ringer_normal", "Set ringer to normal.")
+        decl("ringer_vibrate", "Set ringer to vibrate.")
+        decl("ringer_silent", "Set ringer to silent.")
+        decl("open_wifi_settings", "Open the Android Wi-Fi settings panel.")
+        decl("open_bluetooth_settings", "Open Android Bluetooth settings.")
+        decl("brightness", "Set screen brightness percentage (5-100).", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("value", JSONObject().put("type", "INTEGER"))).put("required", JSONArray().put("value")))
+        decl("open_app", "Open an installed app by name.", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("query", JSONObject().put("type", "STRING"))).put("required", JSONArray().put("query")))
+        decl("web_search", "Search the live web directly without an API key.", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("query", JSONObject().put("type", "STRING"))).put("required", JSONArray().put("query")))
+        decl("set_timer", "Start a countdown timer for N minutes.", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("value", JSONObject().put("type", "INTEGER"))).put("required", JSONArray().put("value")))
+        decl("set_alarm", "Set an alarm for 24-hour hour (0-23) and minute (0-59).", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("hour", JSONObject().put("type", "INTEGER")).put("minute", JSONObject().put("type", "INTEGER"))).put("required", JSONArray().put("hour")))
+    }
+
+    private fun sendClientText(webSocket: WebSocket, text: String) {
+        val payload = JSONObject().put(
+            "clientContent",
+            JSONObject()
+                .put("turns", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", text)))))
+                .put("turnComplete", true),
+        ).toString()
+        webSocket.send(payload)
+    }
+
+    private fun failSession(gen: Long, message: String) {
+        if (sessionSeq.get() != gen) return
+        stopSession()
+        _snapshot.update {
+            it.copy(
+                state = VoiceState.ERROR,
+                isLiveConnected = false,
+                rmsDb = 0f,
+                statusDetail = "Needs attention",
+                errorMessage = message,
+            )
+        }
+    }
+
+    companion object {
+        private const val LIVE_WS_BASE =
+            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+        private val LIVE_MODELS = listOf(
+            "models/gemini-4-live",
+            "models/gemini-live-1",
+            "models/gemini-2.5-flash-native-audio-preview-12-2025",
+            "models/gemini-3.8-live",
+        )
+        private const val MAX_RECONNECTS = 3
+        private const val MAX_CONTINUITY_TURNS = 8
+    }
+}

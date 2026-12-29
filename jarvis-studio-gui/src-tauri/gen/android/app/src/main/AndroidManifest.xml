@@ -23,13 +23,17 @@
     <!-- ANSH 4.0 Device Intelligence: explicit MediaProjection screen sharing,
          BiometricPrompt authentication, and Bluetooth status inspection. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
 
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
 
     <!-- Package-visibility (API 30+): without this, queryIntentActivities() in
          PhonePlugin.kt's launchApp() sees no other installed apps, so open_app
@@ -78,6 +82,11 @@
             <data android:scheme="smsto" />
         </intent>
         <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="mailto" />
+        </intent>
+        <package android:name="com.google.android.apps.chromecast.app" />
+        <intent>
             <action android:name="android.intent.action.DIAL" />
             <data android:scheme="tel" />
         </intent>
@@ -92,6 +101,7 @@
 
     <application
         android:icon="@mipmap/ic_launcher"
+        android:banner="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.Ansh.Native"
         android:allowBackup="false"
@@ -139,6 +149,12 @@
             android:name=".platform.screen.ScreenShareService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+
+        <!-- Custom wake-word foreground service ("Ansh", "Hey Ansh", "Listen", "Suno", "AI"). -->
+        <service
+            android:name=".platform.wake.AnshWakeWordService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <provider
           android:name="androidx.core.content.FileProvider"

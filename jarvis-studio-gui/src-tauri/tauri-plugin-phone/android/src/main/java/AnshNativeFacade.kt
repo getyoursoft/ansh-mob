@@ -278,6 +278,22 @@ object AnshNativeFacade {
             .toString()
     }
 
+    /** Reads active notifications from JarvisNotificationListener (empty list if access off). */
+    fun getActiveNotificationsJson(): String {
+        val svc = JarvisNotificationListener.instance ?: return "[]"
+        val arr = org.json.JSONArray()
+        svc.items().take(25).forEach { item ->
+            arr.put(
+                JSONObject()
+                    .put("app", item.app)
+                    .put("title", item.title)
+                    .put("text", item.text.take(240))
+                    .put("postTime", item.postTime),
+            )
+        }
+        return arr.toString()
+    }
+
     /** Lists user-launchable installed apps (label to packageName) sorted alphabetically. */
     fun getInstalledLaunchableApps(context: Context): List<Pair<String, String>> {
         val pm = context.packageManager

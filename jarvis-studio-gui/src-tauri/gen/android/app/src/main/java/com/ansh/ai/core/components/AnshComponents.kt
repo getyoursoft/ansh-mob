@@ -37,6 +37,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -223,10 +226,11 @@ fun AnshSurfaceCard(
     onClick: (() -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.surface,
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
+    tonalElevation: Dp = 1.dp,
     contentPadding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = MaterialTheme.shapes.large
     val border = BorderStroke(1.dp, borderColor)
     if (onClick != null) {
         Surface(
@@ -234,6 +238,7 @@ fun AnshSurfaceCard(
             modifier = modifier.fillMaxWidth(),
             shape = shape,
             color = containerColor,
+            tonalElevation = tonalElevation,
             border = border,
         ) {
             Column(modifier = Modifier.padding(contentPadding), content = content)
@@ -243,6 +248,7 @@ fun AnshSurfaceCard(
             modifier = modifier.fillMaxWidth(),
             shape = shape,
             color = containerColor,
+            tonalElevation = tonalElevation,
             border = border,
         ) {
             Column(modifier = Modifier.padding(contentPadding), content = content)
@@ -311,7 +317,7 @@ fun AnshTopBar(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.size(42.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         IconButton(onClick = onBack) {
                             Icon(
@@ -323,7 +329,7 @@ fun AnshTopBar(
                         }
                     }
                 } else {
-                    Spacer(Modifier.size(42.dp))
+                    Spacer(Modifier.size(48.dp))
                 }
 
                 if (trailing != null) {
@@ -641,6 +647,43 @@ fun AnshBottomBar(
                     )
                 }
             }
+        }
+    }
+}
+
+/** Adaptive Material 3 navigation rail used on tablets, foldables & landscape (`>= 600dp`). */
+@Composable
+fun AnshNavigationRail(
+    destinations: List<AnshDestination>,
+    currentRoute: String?,
+    onNavigate: (AnshDestination) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    NavigationRail(
+        modifier = modifier.statusBarsPadding().navigationBarsPadding(),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        header = {
+            Spacer(Modifier.height(10.dp))
+            AnshDotMatrixLogo(size = 24.dp)
+            Spacer(Modifier.height(10.dp))
+        },
+    ) {
+        destinations.forEach { dest ->
+            val selected = currentRoute == dest.route
+            NavigationRailItem(
+                selected = selected,
+                onClick = { onNavigate(dest) },
+                icon = { Icon(imageVector = dest.icon, contentDescription = dest.label) },
+                label = { Text(dest.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                colors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+            )
         }
     }
 }

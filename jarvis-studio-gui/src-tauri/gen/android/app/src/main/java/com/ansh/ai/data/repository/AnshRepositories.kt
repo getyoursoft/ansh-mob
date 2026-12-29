@@ -23,6 +23,7 @@ import com.ansh.ai.data.preferences.AnshPreferences
 import com.ansh.ai.notifications.AnshNotificationManager
 import com.ansh.ai.platform.screen.ScreenShareService
 import com.ansh.ai.platform.security.BiometricHelper
+import com.ansh.ai.platform.wake.AnshWakeWordService
 import com.jarvis.phone.AnshNativeFacade
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -40,12 +41,11 @@ class SecretKeyRepository(private val context: Context) {
     private val appCtx = context.applicationContext
 
     private val specs = listOf(
-        Triple("geminiKey", "Google Gemini", "Primary AI & Hinglish voice"),
-        Triple("groqKey", "Groq", "Fast Llama failover"),
-        Triple("openrouterKey", "OpenRouter", "Multi-model fallback"),
+        Triple("geminiKey", "Google Gemini", "Primary AI & Gemini Live voice"),
+        Triple("groqKey", "Groq", "Fast open-weight backup"),
+        Triple("openrouterKey", "OpenRouter", "Multi-model free/backup router"),
         Triple("mistralKey", "Mistral", "Efficient reasoning fallback"),
-        Triple("nvidiaKey", "NVIDIA NIM", "Additional Llama fallback"),
-        Triple("tavilyKey", "Tavily Search", "Optional web search key"),
+        Triple("nvidiaKey", "NVIDIA NIM", "Nemotron backup models"),
     )
 
     fun loadStatuses(): List<ProviderKeySpec> = specs.map { (name, display, hint) ->
@@ -79,6 +79,8 @@ class DeviceStatusRepository(private val context: Context) {
         val bluetooth = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             ContextCompat.checkSelfPermission(appCtx, Manifest.permission.BLUETOOTH_CONNECT) ==
             PackageManager.PERMISSION_GRANTED
+        val calendar = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.READ_CALENDAR) ==
+            PackageManager.PERMISSION_GRANTED
         val notifications = AnshNotificationManager.canPost(appCtx)
         val (bioOk, bioStatus) = BiometricHelper.availability(appCtx)
         return PermissionSnapshot(
@@ -88,8 +90,9 @@ class DeviceStatusRepository(private val context: Context) {
             accessibility = AnshNativeFacade.isAccessibilityEnabled(appCtx),
             overlay = AnshNativeFacade.canDrawOverlays(appCtx),
             notificationListener = AnshNativeFacade.isNotificationAccessEnabled(appCtx),
+            calendar = calendar,
             bluetoothConnect = bluetooth,
-            wakeWordRunning = AnshNativeFacade.isWakeWordRunning(),
+            wakeWordRunning = AnshWakeWordService.running.value || AnshNativeFacade.isWakeWordRunning(),
             screenShareRunning = ScreenShareService.state.value.isSharing,
             biometricAvailable = bioOk,
             biometricStatus = bioStatus,
@@ -210,14 +213,33 @@ class ChatRepository(
         val memories = memoriesOverride ?: preferences.loadMemories()
         val userName = preferences.userName
         val lang = preferences.speechLanguage
-        val systemPrompt = buildSystemPrompt(userName, lang, memories)
+        val webResults = if (DirectWebSearch.shouldAutoSearch(cleaned)) {
+            DirectWebSearch.search(cleaned, maxResults = 5)
+        } else {
+            emptyList()
+        }
+        val basePrompt = buildSystemPrompt(userName, lang, memories, cleaned)
+        val systemPrompt = if (webResults.isEmpty()) {
+            basePrompt
+        } else {
+            "$basePrompt\n\n${DirectWebSearch.formatForPrompt(webResults)}\nUse these live web results accurately and cite short links when helpful."
+        }
 
         val providers = buildProviderChain()
         if (providers.isEmpty()) {
+            if (webResults.isNotEmpty()) {
+                return@withContext ChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    role = MessageRole.ASSISTANT,
+                    content = DirectWebSearch.formatForToolReply(webResults),
+                    timestampMs = System.currentTimeMillis(),
+                    providerLabel = "Direct Web Search",
+                )
+            }
             return@withContext ChatMessage(
                 id = UUID.randomUUID().toString(),
                 role = MessageRole.ASSISTANT,
-                content = "Koi API key configured nahi hai. Settings -> API Keys me Gemini ya Groq key add karo.",
+                content = "Koi AI key configured nahi hai. Settings -> Keystore API keys me Gemini key add karo.",
                 timestampMs = System.currentTimeMillis(),
                 providerLabel = "Setup required",
                 isError = true,
@@ -296,20 +318,74 @@ class ChatRepository(
         )
     }
 
+    /** Lightweight single-turn AI helper used by Workspace tools (no chat history pollution). */
+    suspend fun generateUtilityText(prompt: String, systemHint: String = "Be concise, structured, and helpful."): Result<String> =
+        withContext(Dispatchers.IO) {
+            val providers = buildProviderChain()
+            if (providers.isEmpty()) return@withContext Result.failure(IllegalStateException("Add a Gemini or Groq key in Settings first."))
+            var lastErr = "No AI provider succeeded."
+            for (provider in providers) {
+                val secret = keys.readForRequest(provider.secretName) ?: continue
+                val tried = mutableSetOf<String>()
+                val queue = ArrayDeque(provider.models)
+                var discovered = false
+                while (queue.isNotEmpty()) {
+                    val model = queue.removeFirst()
+                    if (!tried.add(model)) continue
+                    val res = runCatching {
+                        when (provider.kind) {
+                            ProviderKind.GEMINI -> callGemini(secret, model, systemHint, emptyList(), prompt)
+                            ProviderKind.OPENAI_COMPAT -> callOpenAiCompat(provider.endpoint, secret, model, systemHint, emptyList(), prompt)
+                        }
+                    }
+                    val txt = res.getOrNull()?.trim()
+                    if (!txt.isNullOrEmpty()) return@withContext Result.success(txt)
+                    lastErr = res.exceptionOrNull()?.message?.take(120) ?: "empty response"
+                    if (lastErr.startsWith("HTTP 401") || lastErr.startsWith("HTTP 403")) break
+                    if (queue.isEmpty() && !discovered && (lastErr.startsWith("HTTP 404") || lastErr.startsWith("HTTP 400"))) {
+                        discovered = true
+                        val fresh = when (provider.secretName) {
+                            "geminiKey" -> AiModelResolver.discoverGeminiModels(secret)
+                            "groqKey" -> AiModelResolver.discoverGroqModels(secret)
+                            else -> emptyList()
+                        }
+                        fresh.filter { it !in tried }.forEach { queue.addLast(it) }
+                    }
+                }
+            }
+            Result.failure(IllegalStateException(lastErr))
+        }
+
+    /** Contextual memory retrieval: ranks memories by keyword overlap + recency. */
+    private fun selectRelevantMemories(memories: List<MemoryEntry>, query: String): List<MemoryEntry> {
+        if (memories.size <= 10) return memories
+        val tokens = query.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 3 }.toSet()
+        if (tokens.isEmpty()) return memories.takeLast(10)
+        return memories.sortedByDescending { m ->
+            val hay = (m.category + " " + m.content).lowercase()
+            val hits = tokens.count { hay.contains(it) }
+            val recencyBoost = if (m.updatedAtMs > 0L) 0.1 else 0.0
+            hits + recencyBoost
+        }.take(12)
+    }
+
     private fun buildSystemPrompt(
         userName: String,
         lang: SpeechLanguage,
         memories: List<MemoryEntry>,
+        query: String = "",
     ): String {
         val langHint = when (lang) {
             SpeechLanguage.HINGLISH -> "Speak naturally in crisp Hinglish (Roman Hindi + English mix) unless the user asks for pure Hindi or English."
             SpeechLanguage.HINDI -> "Respond clearly in natural Hindi (Devanagari when helpful) matching the user's tone."
             SpeechLanguage.ENGLISH_IN, SpeechLanguage.ENGLISH_US -> "Respond clearly in natural, concise English unless the user speaks Hindi or Hinglish."
         }
-        val memoryBlock = if (memories.isEmpty()) {
+        val relevant = selectRelevantMemories(memories, query)
+        val memoryBlock = if (relevant.isEmpty()) {
             ""
         } else {
-            "\nUser memory context:\n" + memories.takeLast(20).joinToString("\n") { "- [${it.category}] ${it.content}" }
+            "\nContextual memory (relevant decisions, preferences & notes):\n" +
+                relevant.joinToString("\n") { "- [${it.category}] ${it.content}" }
         }
         return "You are ANSH, a smart, crisp personal AI assistant built for $userName by Anshu Dubey. " +
             "Be sharp, helpful, slightly witty, direct, and never robotic. Keep spoken-friendly replies concise. " +

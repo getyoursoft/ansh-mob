@@ -11,10 +11,12 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -27,7 +29,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.LocalActivity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -36,6 +39,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.ansh.ai.core.components.AnshBottomBar
+import com.ansh.ai.core.components.AnshNavigationRail
 import com.ansh.ai.core.components.AnshSplashScreen
 import com.ansh.ai.data.auth.AuthStatus
 import com.ansh.ai.features.artifacts.ArtifactsScreen
@@ -51,6 +55,7 @@ import com.ansh.ai.features.routines.RoutinesScreen
 import com.ansh.ai.features.settings.SettingsScreen
 import com.ansh.ai.features.standby.StandbyScreen
 import com.ansh.ai.features.voice.VoiceScreen
+import com.ansh.ai.features.workspace.WorkspaceScreen
 import com.ansh.ai.viewmodel.AnshViewModel
 
 @Composable
@@ -67,13 +72,14 @@ fun AnshNavHost(
 ) {
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val workspaceState by viewModel.workspaceState.collectAsStateWithLifecycle()
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
     val authState by viewModel.authState.collectAsStateWithLifecycle()
     val screenShareState by viewModel.screenShareState.collectAsStateWithLifecycle()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
     val snackbarHostState = remember { SnackbarHostState() }
-    val activity = LocalContext.current as? Activity
+    val activity = LocalActivity.current
     val fragmentActivity = activity as? FragmentActivity
     var splashDone by remember { mutableStateOf(false) }
 
@@ -158,12 +164,13 @@ fun AnshNavHost(
         AnshDestination.Memory.route,
         AnshDestination.Routines.route,
     )
+    val useNavRail = LocalConfiguration.current.screenWidthDp >= 600 && showBottomBar
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            if (showBottomBar) {
+            if (showBottomBar && !useNavRail) {
                 AnshBottomBar(
                     destinations = AnshDestination.bottomNav,
                     currentRoute = currentRoute,
@@ -172,11 +179,19 @@ fun AnshNavHost(
             }
         },
     ) { innerPadding ->
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(bottom = innerPadding.calculateBottomPadding()),
         ) {
+            if (useNavRail) {
+                AnshNavigationRail(
+                    destinations = AnshDestination.bottomNav,
+                    currentRoute = currentRoute,
+                    onNavigate = navigateTo,
+                )
+            }
+            Box(modifier = Modifier.weight(1f).fillMaxSize()) {
             NavHost(
                 navController = navController,
                 startDestination = AnshDestination.Home.route,
@@ -326,6 +341,7 @@ fun AnshNavHost(
                         onOpenCamera = { navigateTo(AnshDestination.Camera) },
                         onReadAccessibleSummary = viewModel::readAccessibleScreenSummary,
                         onRunTool = { toolId -> viewModel.requestToolExecution(activity, toolId) },
+                        onToggleWakeWord = viewModel::toggleWakeWord,
                         onStopWakeWord = viewModel::stopWakeWord,
                         onOpenAccessibility = viewModel::openAccessibilitySettings,
                         onOpenOverlay = viewModel::openOverlaySettings,
@@ -341,6 +357,55 @@ fun AnshNavHost(
                         onScanCast = viewModel::scanCastDevices,
                         onTvAction = viewModel::runTvAction,
                         onWakePc = viewModel::wakePc,
+                    )
+                }
+                composable(AnshDestination.Workspace.route) {
+                    WorkspaceScreen(
+                        uiState = uiState,
+                        workspaceState = workspaceState,
+                        onBack = { navController.popBackStack() },
+                        onOpenDevices = { navigateTo(AnshDestination.Devices) },
+                        onOpenVoice = { navigateTo(AnshDestination.Voice) },
+                        onOpenNotificationListener = viewModel::openNotificationListenerSettings,
+                        onSpeakText = viewModel::speakPlainText,
+                        onCopy = viewModel::copyText,
+                        onSaveArtifact = viewModel::saveArtifact,
+                        onSaveMemory = viewModel::addMemory,
+                        onBuildDailyBriefing = viewModel::buildDailyBriefing,
+                        onSetWeatherCity = viewModel::setWeatherCity,
+                        onSetIncludeNotificationsInBriefing = viewModel::setIncludeNotificationsInBriefing,
+                        onRefreshPermissions = { viewModel.refreshSystemState(activity) },
+                        onImportDocIntel = viewModel::importDocumentIntel,
+                        onSelectDocIntel = viewModel::selectDocIntel,
+                        onDeleteDocIntel = viewModel::deleteDocIntel,
+                        onSearchDocIntel = viewModel::searchDocIntel,
+                        onAskDocIntel = viewModel::askDocIntel,
+                        onSummarizeDocIntel = viewModel::summarizeDocIntel,
+                        onExtractDocKeyPoints = viewModel::extractDocKeyPoints,
+                        onSummarizeDocChapters = viewModel::summarizeDocChapters,
+                        onOpenQuickSetting = viewModel::openQuickSetting,
+                        onToggleTorch = { on ->
+                            viewModel.requestToolExecution(activity, if (on) "flashlight_on" else "flashlight_off")
+                        },
+                        onRunDeepResearch = viewModel::runDeepResearch,
+                        onAddTask = viewModel::addTask,
+                        onToggleTask = viewModel::toggleTask,
+                        onDeleteTask = viewModel::deleteTask,
+                        onOpenCalendarInsert = viewModel::openCalendarInsert,
+                        onOpenCalendarView = viewModel::openCalendarView,
+                        onOrganizeVoiceNote = viewModel::organizeVoiceNote,
+                        onExportPdf = viewModel::exportPdf,
+                        onExportPptx = viewModel::exportPptx,
+                        onAnalyzeSpreadsheetUri = viewModel::analyzeSpreadsheetUri,
+                        onLoadAndSummarizeFileUri = viewModel::loadAndSummarizeFileUri,
+                        onDraftEmail = viewModel::draftEmail,
+                        onRefreshApps = viewModel::loadInstalledApps,
+                        onLaunchApp = viewModel::launchInstalledApp,
+                        onCaptureClipboard = viewModel::captureClipboard,
+                        onSummarizeClip = viewModel::summarizeClip,
+                        onDeleteClip = viewModel::deleteClip,
+                        onRefreshNotifications = viewModel::refreshNotificationsSummary,
+                        onOpenGoogleHome = viewModel::openGoogleHome,
                     )
                 }
                 composable(AnshDestination.Auth.route) {
@@ -363,6 +428,9 @@ fun AnshNavHost(
                         onSetDynamicColor = viewModel::setDynamicColor,
                         onSetLanguage = viewModel::setSpeechLanguage,
                         onSetGeminiVoice = viewModel::setGeminiVoice,
+                        onSetVoiceStyle = viewModel::setVoiceStyle,
+                        onSetVoiceSpeed = viewModel::setVoiceSpeed,
+                        onSetWhisperMode = viewModel::setWhisperMode,
                         onSetSttProvider = viewModel::setSttProvider,
                         onSetSpeakReplies = viewModel::setSpeakReplies,
                         onSetNotificationsEnabled = viewModel::setNotificationsEnabled,
@@ -385,6 +453,7 @@ fun AnshNavHost(
                     )
                 }
             }
+            }
         }
     }
 
@@ -392,6 +461,7 @@ fun AnshNavHost(
     uiState.pendingConfirmation?.let { pending ->
         AlertDialog(
             onDismissRequest = viewModel::dismissToolConfirmation,
+            shape = MaterialTheme.shapes.extraLarge,
             title = { Text("${pending.title} (${pending.risk.label})") },
             text = { Text(pending.description + if (pending.requiresBiometric) "\n\nBiometric verification required." else "") },
             confirmButton = {

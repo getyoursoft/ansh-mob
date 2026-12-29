@@ -44,13 +44,18 @@ object VisionAnalyzer {
         recognizer.process(input)
             .addOnSuccessListener { result ->
                 recognizer.close()
+                if (scaled !== bitmap) scaled.recycle()
                 if (cont.isActive) cont.resume(result.text.trim())
             }
             .addOnFailureListener {
                 recognizer.close()
+                if (scaled !== bitmap) scaled.recycle()
                 if (cont.isActive) cont.resume("")
             }
-        cont.invokeOnCancellation { runCatching { recognizer.close() } }
+        cont.invokeOnCancellation {
+            runCatching { recognizer.close() }
+            if (scaled !== bitmap && !scaled.isRecycled) scaled.recycle()
+        }
     }
 
     suspend fun analyzeImage(

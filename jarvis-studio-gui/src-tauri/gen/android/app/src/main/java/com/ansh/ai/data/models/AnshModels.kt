@@ -52,10 +52,14 @@ enum class VoiceState(val label: String) {
 }
 
 data class VoiceMetrics(
+    val vadToSttMs: Long = 0L,
     val sttMs: Long = 0L,
     val llmMs: Long = 0L,
     val ttsStartMs: Long = 0L,
     val totalTurnMs: Long = 0L,
+    val bargeInStopMs: Long = 0L,
+    val bargeInCount: Int = 0,
+    val reconnectCount: Int = 0,
     val lastSttEngine: String = "",
     val lastTtsEngine: String = "",
 )
@@ -70,6 +74,7 @@ data class VoiceSnapshot(
     val activeVoice: String = "Charon",
     val rmsDb: Float = 0f,
     val errorMessage: String? = null,
+    val statusDetail: String = "",
     val metrics: VoiceMetrics = VoiceMetrics(),
 )
 
@@ -129,6 +134,7 @@ data class PermissionSnapshot(
     val accessibility: Boolean = false,
     val overlay: Boolean = false,
     val notificationListener: Boolean = false,
+    val calendar: Boolean = false,
     val bluetoothConnect: Boolean = false,
     val wakeWordRunning: Boolean = false,
     val screenShareRunning: Boolean = false,
@@ -217,6 +223,9 @@ data class AnshUiState(
     val userName: String = "Ansh",
     val speechLanguage: SpeechLanguage = SpeechLanguage.HINGLISH,
     val geminiVoice: GeminiVoice = GeminiVoice.CHARON,
+    val voiceStyle: VoiceStyle = VoiceStyle.BALANCED,
+    val voiceSpeed: VoiceSpeed = VoiceSpeed.NORMAL,
+    val whisperMode: Boolean = false,
     val sttProvider: SttProvider = SttProvider.GEMINI_LIVE,
     val speakReplies: Boolean = true,
     val notificationsEnabled: Boolean = true,

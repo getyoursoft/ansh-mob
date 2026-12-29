@@ -22,6 +22,7 @@ import com.ansh.ai.core.systemui.applyAnshEdgeToEdge
 import com.ansh.ai.core.theme.AnshTheme
 import com.ansh.ai.notifications.NotificationTemplates
 import com.ansh.ai.platform.screen.ScreenShareService
+import com.ansh.ai.platform.wake.AnshWakeWordService
 import com.ansh.ai.viewmodel.AnshViewModel
 import com.jarvis.phone.AnshNativeFacade
 import com.jarvis.phone.AssistInbox
@@ -140,7 +141,10 @@ class NativeMainActivity : FragmentActivity() {
             if (text.isNotEmpty()) pendingSharedText = text
         }
 
-        if (AssistInbox.take(this, intent) || AssistInbox.takeWake()) {
+        if (AssistInbox.take(this, intent) || AssistInbox.takeWake() ||
+            intent.getBooleanExtra(AnshWakeWordService.EXTRA_WAKE_TRIGGERED, false)
+        ) {
+            intent.removeExtra(AnshWakeWordService.EXTRA_WAKE_TRIGGERED)
             startVoiceToken += 1
         }
 

@@ -18,12 +18,12 @@ object LocalToolRouter {
         val text = raw.trim().lowercase()
         if (text.isEmpty() || text.length > 90) return null
 
-        // Flashlight / Torch
-        if (Regex("\\b(torch|flashlight|flash)\\b").containsMatchIn(text)) {
-            if (Regex("\\b(off|band|close|disable|stop|bujha)\\b").containsMatchIn(text)) {
+        // Flashlight / Torch (English, Roman Hinglish & Devanagari)
+        if (Regex("\\b(torch|flashlight|flash)\\b|टॉर्च|फ्लैश").containsMatchIn(text)) {
+            if (Regex("\\b(off|band|close|disable|stop|bujha)\\b|बंद").containsMatchIn(text)) {
                 return MatchedTool("flashlight_off")
             }
-            if (Regex("\\b(on|chalu|open|start|jala|enable)\\b").containsMatchIn(text)) {
+            if (Regex("\\b(on|chalu|open|start|jala|enable)\\b|चालू|ऑन|जला").containsMatchIn(text)) {
                 return MatchedTool("flashlight_on")
             }
         }
@@ -51,14 +51,14 @@ object LocalToolRouter {
         if (Regex("\\bvibrate\\b").containsMatchIn(text)) return MatchedTool("ringer_vibrate")
         if (Regex("\\bsilent\\b").containsMatchIn(text) && text.length < 30) return MatchedTool("ringer_silent")
 
-        // Volume & Mute
-        if (Regex("\\bunmute\\b").containsMatchIn(text)) return MatchedTool("unmute")
-        if (Regex("\\bmute\\b").containsMatchIn(text)) return MatchedTool("mute")
-        if (Regex("\\b(volume|awaaz|sound)\\b").containsMatchIn(text)) {
-            if (Regex("\\b(up|badha|increase|loud|high|zyada)\\b").containsMatchIn(text)) {
+        // Volume & Mute (English, Roman Hinglish & Devanagari)
+        if (Regex("\\bunmute\\b|अनम्यूट").containsMatchIn(text)) return MatchedTool("unmute")
+        if (Regex("\\bmute\\b|म्यूट").containsMatchIn(text)) return MatchedTool("mute")
+        if (Regex("\\b(volume|awaaz|sound)\\b|वॉल्यूम|आवाज़|आवाज").containsMatchIn(text)) {
+            if (Regex("\\b(up|badha|increase|loud|high|zyada)\\b|बढ़ा|ज्यादा|ऊंचा").containsMatchIn(text)) {
                 return MatchedTool("volume_up", value = 2)
             }
-            if (Regex("\\b(down|kam|decrease|low|slow|dhire)\\b").containsMatchIn(text)) {
+            if (Regex("\\b(down|kam|decrease|low|slow|dhire)\\b|कम|धीमा|नीचे").containsMatchIn(text)) {
                 return MatchedTool("volume_down", value = 2)
             }
         }

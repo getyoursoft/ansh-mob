@@ -1,0 +1,17 @@
+{
+  "versionName": "1.1.0",
+  "title": "ANSH 1.1.0",
+  "features": [
+    { "id": "modular-voice-v110", "title": "7-component low-latency Voice pipeline with VAD, Barge-In, AudioFocus & session recovery" },
+    { "id": "doc-intel-v110", "title": "Local-first Document Intelligence: PDF/OCR/Text import, BM25 search, chapter summaries & [Page N] Q&A" },
+    { "id": "daily-briefing-v110", "title": "Module 08 Daily Briefing: Calendar, reminders, tasks, approved notifications, Open-Meteo weather & project updates" },
+    { "id": "knowledge-graph-v110", "title": "Interactive AI Knowledge Graph & contextual memory retrieval" },
+    { "id": "deep-research-v110", "title": "Multi-step Deep Research Mode with key-free live web search" },
+    { "id": "docs-phone-suite-v110", "title": "PDF/PPTX creators, Excel/CSV Assistant, Email Assistant, App Intelligence, Clipboard & Smart Home Hub" }
+  ],
+  "fixes": [
+    { "id": "fix-404-models", "title": "Replaced shut-down gemini-2.0-flash and llama-3.3-70b-versatile with live model discovery" },
+    { "id": "fix-refresh-race", "title": "Instant persistent Keystore login session with Mutex-serialized refresh" },
+    { "id": "fix-notif-error", "title": "Clean retry notification instead of misleading Mark Done on errors" }
+  ]
+}

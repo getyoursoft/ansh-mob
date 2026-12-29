@@ -64,6 +64,7 @@ fun MemoryScreen(
 ) {
     var query by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf("All notes") }
+    var showGraph by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
     val dateFmt = remember { SimpleDateFormat("dd MMM", Locale.US) }
 
@@ -149,31 +150,55 @@ fun MemoryScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("All notes", "Preferences", "Routine").forEach { tab ->
-                        val selected = activeFilter == tab
-                        Surface(
-                            onClick = { activeFilter = tab },
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        ) {
-                            Text(
-                                text = tab,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("All notes", "Preferences", "Routine").forEach { tab ->
+                            val selected = activeFilter == tab
+                            Surface(
+                                onClick = { activeFilter = tab },
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            ) {
+                                Text(
+                                    text = tab,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
                         }
+                    }
+                    Surface(
+                        onClick = { showGraph = !showGraph },
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (showGraph) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Text(
+                            text = if (showGraph) "List" else "Graph",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (showGraph) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
                     }
                 }
                 Spacer(Modifier.height(14.dp))
                 AnshSectionLabel(
-                    text = "Your notes",
+                    text = if (showGraph) "Knowledge graph" else "Your notes",
                     trailing = String.format(Locale.US, "%02d SAVED", filtered.size),
                 )
             }
 
-            if (filtered.isEmpty()) {
+            if (showGraph) {
+                KnowledgeGraphView(
+                    memories = filtered,
+                    modifier = Modifier.weight(1f),
+                )
+            } else if (filtered.isEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
