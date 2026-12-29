@@ -325,6 +325,8 @@ object AnshNativeFacade {
         store.set("refreshToken", refreshToken)
         store.set("userProfileJson", userProfileJson)
         true
+    }.onFailure { err ->
+        android.util.Log.w("AnshAuth", "Failed to save auth session: ${err.javaClass.simpleName}")
     }.getOrDefault(false)
 
     fun readAuthAccessToken(context: Context): String? =

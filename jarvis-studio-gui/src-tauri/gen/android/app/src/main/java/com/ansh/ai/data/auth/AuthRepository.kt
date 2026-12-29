@@ -7,65 +7,80 @@ import com.ansh.ai.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Coordinates official Google OAuth 2.0 (Credential Manager), server-side verification
- * against the Vercel PostgreSQL backend, and Android Keystore session persistence.
+ * against the Vercel PostgreSQL backend, and persistent Android Keystore session state.
+ *
+ * Persistence guarantee:
+ * - Once signed in, the verified ANSH session lives encrypted in Android Keystore.
+ * - App launches enter `SIGNED_IN` immediately with zero login flash.
+ * - Background `restoreSession()` is serialized with a `Mutex` so two refreshes can never
+ *   race and accidentally trip backend reuse detection.
+ * - Offline / timeout / 5xx / 429 NEVER logs the user out — only explicit Sign out or an
+ *   explicit HTTP 401/403 from `/refresh` clears the local session.
  */
 class AuthRepository(context: Context) {
     private val store = AuthSessionStore(context)
     private val google = GoogleAuthProvider(BuildConfig.ANSH_GOOGLE_WEB_CLIENT_ID)
     private val api = AuthApiClient(BuildConfig.ANSH_AUTH_BASE_URL)
     private val deviceLabel = "${Build.MANUFACTURER} ${Build.MODEL}".trim().take(80)
+    private val restoreMutex = Mutex()
 
     private val configured: Boolean = google.isConfigured() && api.isConfigured()
 
+    private val initialUser: AuthUser? = store.readCachedUser()
     private val hasStoredSession: Boolean =
-        !store.readAccessToken().isNullOrBlank() || !store.readRefreshToken().isNullOrBlank()
+        (!store.readRefreshToken().isNullOrBlank() || !store.readAccessToken().isNullOrBlank()) &&
+            initialUser != null
 
     private val _state = MutableStateFlow(
         AuthUiState(
-            status = if (hasStoredSession) AuthStatus.RESTORING else AuthStatus.SIGNED_OUT,
-            user = store.readCachedUser(),
+            status = if (hasStoredSession) AuthStatus.SIGNED_IN else AuthStatus.SIGNED_OUT,
+            user = if (hasStoredSession) initialUser else null,
             isConfigured = configured,
         ),
     )
     val state: StateFlow<AuthUiState> = _state.asStateFlow()
 
-    suspend fun restoreSession() {
+    suspend fun restoreSession() = restoreMutex.withLock {
         val access = store.readAccessToken()
         val refresh = store.readRefreshToken()
-        if (access.isNullOrBlank() && refresh.isNullOrBlank()) {
-            _state.value = AuthUiState(status = AuthStatus.SIGNED_OUT, isConfigured = configured)
-            return
-        }
-        if (!api.isConfigured()) {
-            _state.value = AuthUiState(
-                status = AuthStatus.SIGNED_OUT,
-                user = store.readCachedUser(),
-                isConfigured = false,
-            )
-            return
+        val cachedUser = store.readCachedUser()
+        if ((access.isNullOrBlank() && refresh.isNullOrBlank()) || cachedUser == null) {
+            if (_state.value.status != AuthStatus.SIGNING_IN) {
+                _state.value = AuthUiState(status = AuthStatus.SIGNED_OUT, isConfigured = configured)
+            }
+            return@withLock
         }
 
-        _state.value = AuthUiState(status = AuthStatus.RESTORING, user = store.readCachedUser(), isConfigured = configured)
+        // Stay immediately signed in locally while verifying silently in background.
+        if (_state.value.status != AuthStatus.SIGNED_IN) {
+            _state.value = AuthUiState(
+                status = AuthStatus.SIGNED_IN,
+                user = cachedUser,
+                isConfigured = configured,
+            )
+        }
+        if (!api.isConfigured()) return@withLock
 
         if (!access.isNullOrBlank()) {
             when (val me = api.fetchMe(access)) {
                 is AuthApiClient.ApiResult.Ok -> {
-                    _state.value = AuthUiState(status = AuthStatus.SIGNED_IN, user = me.value, isConfigured = configured)
-                    return
+                    _state.value = AuthUiState(
+                        status = AuthStatus.SIGNED_IN,
+                        user = me.value,
+                        isConfigured = configured,
+                    )
+                    return@withLock
                 }
                 is AuthApiClient.ApiResult.Err -> {
-                    if (me.statusCode == 0) {
-                        // Offline: keep stored tokens so user can restore once network returns.
-                        _state.value = AuthUiState(
-                            status = AuthStatus.ERROR,
-                            user = store.readCachedUser(),
-                            errorMessage = me.message,
-                            isConfigured = configured,
-                        )
-                        return
+                    // Only rotate refresh token on explicit 401/403 (expired access token).
+                    // Network/5xx/429 keeps the verified local session untouched.
+                    if (me.statusCode != 401 && me.statusCode != 403) {
+                        return@withLock
                     }
                 }
             }
@@ -74,15 +89,20 @@ class AuthRepository(context: Context) {
         if (refresh.isNullOrBlank()) {
             store.clear()
             _state.value = AuthUiState(status = AuthStatus.SIGNED_OUT, isConfigured = configured)
-            return
+            return@withLock
         }
 
         when (val rotated = api.refresh(refresh, deviceLabel)) {
             is AuthApiClient.ApiResult.Ok -> {
                 store.save(rotated.value)
-                _state.value = AuthUiState(status = AuthStatus.SIGNED_IN, user = rotated.value.user, isConfigured = configured)
+                _state.value = AuthUiState(
+                    status = AuthStatus.SIGNED_IN,
+                    user = rotated.value.user,
+                    isConfigured = configured,
+                )
             }
             is AuthApiClient.ApiResult.Err -> {
+                // Only clear local session if the server explicitly rejected/revoked the refresh token.
                 if (rotated.statusCode == 401 || rotated.statusCode == 403) {
                     store.clear()
                     _state.value = AuthUiState(
@@ -90,26 +110,19 @@ class AuthRepository(context: Context) {
                         errorMessage = "Session expired. Please sign in again.",
                         isConfigured = configured,
                     )
-                } else {
-                    _state.value = AuthUiState(
-                        status = AuthStatus.ERROR,
-                        user = store.readCachedUser(),
-                        errorMessage = rotated.message,
-                        isConfigured = configured,
-                    )
                 }
             }
         }
     }
 
-    suspend fun signInWithGoogle(activity: Activity) {
+    suspend fun signInWithGoogle(activity: Activity) = restoreMutex.withLock {
         if (!configured) {
             _state.value = AuthUiState(
                 status = AuthStatus.ERROR,
-                errorMessage = "Configure ANSH_AUTH_BASE_URL and ANSH_GOOGLE_WEB_CLIENT_ID at build time.",
+                errorMessage = "Sign-in is not configured in this build.",
                 isConfigured = false,
             )
-            return
+            return@withLock
         }
 
         _state.value = AuthUiState(status = AuthStatus.SIGNING_IN, isConfigured = true)
@@ -127,7 +140,7 @@ class AuthRepository(context: Context) {
                         if (!saved) {
                             _state.value = AuthUiState(
                                 status = AuthStatus.ERROR,
-                                errorMessage = "Could not securely store session in Android Keystore.",
+                                errorMessage = "Could not save your session on this device. Please retry.",
                                 isConfigured = true,
                             )
                         } else {
@@ -150,7 +163,7 @@ class AuthRepository(context: Context) {
         }
     }
 
-    suspend fun logout(activity: Activity? = null) {
+    suspend fun logout(activity: Activity? = null) = restoreMutex.withLock {
         val access = store.readAccessToken()
         if (!access.isNullOrBlank() && api.isConfigured()) {
             api.logout(access)
@@ -160,7 +173,7 @@ class AuthRepository(context: Context) {
         _state.value = AuthUiState(status = AuthStatus.SIGNED_OUT, isConfigured = configured)
     }
 
-    suspend fun logoutAll(activity: Activity? = null): String {
+    suspend fun logoutAll(activity: Activity? = null): String = restoreMutex.withLock {
         val access = store.readAccessToken()
         var msg = "Signed out locally."
         if (!access.isNullOrBlank() && api.isConfigured()) {
@@ -172,6 +185,6 @@ class AuthRepository(context: Context) {
         store.clear()
         activity?.let { google.clearCredentialState(it) }
         _state.value = AuthUiState(status = AuthStatus.SIGNED_OUT, isConfigured = configured)
-        return msg
+        return@withLock msg
     }
 }

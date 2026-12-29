@@ -63,6 +63,7 @@ class VoiceEngine(
     private val geminiVoiceProvider: () -> GeminiVoice,
     private val systemPromptProvider: () -> String,
     private val onTurnTranscript: (userText: String, assistantText: String) -> Unit,
+    private val onToolCall: (suspend (toolId: String, value: Int, query: String, hour: Int, minute: Int) -> Pair<Boolean, String>)? = null,
 ) {
     private val appCtx = context.applicationContext
     private val audioManager = appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -336,6 +337,50 @@ class VoiceEngine(
             }
             if (streamMicWhenReady) {
                 startMicStreaming(gen, webSocket)
+            }
+            return
+        }
+
+        // Handle Gemini Live function calls (`toolCall.functionCalls[]`) -> execute native Android tools!
+        msg.optJSONObject("toolCall")?.optJSONArray("functionCalls")?.let { calls ->
+            val handler = onToolCall
+            if (handler != null) {
+                scope.launch {
+                    val responses = JSONArray()
+                    for (i in 0 until calls.length()) {
+                        val fc = calls.optJSONObject(i) ?: continue
+                        val callId = fc.optString("id")
+                        val name = fc.optString("name")
+                        val args = fc.optJSONObject("args") ?: JSONObject()
+                        val (ok, summary) = runCatching {
+                            handler(
+                                name,
+                                args.optInt("value", args.optInt("minutes", 0)),
+                                args.optString("query", args.optString("app", "")),
+                                args.optInt("hour", -1),
+                                args.optInt("minute", 0),
+                            )
+                        }.getOrElse { false to (it.message ?: "Tool failed") }
+                        responses.put(
+                            JSONObject()
+                                .put("id", callId)
+                                .put("name", name)
+                                .put(
+                                    "response",
+                                    JSONObject()
+                                        .put("ok", ok)
+                                        .put("summary", summary),
+                                ),
+                        )
+                    }
+                    if (sessionSeq.get() == gen && responses.length() > 0) {
+                        val payload = JSONObject().put(
+                            "toolResponse",
+                            JSONObject().put("functionResponses", responses),
+                        ).toString()
+                        webSocket.send(payload)
+                    }
+                }
             }
             return
         }
@@ -733,8 +778,72 @@ class VoiceEngine(
                     "systemInstruction",
                     JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sysPrompt))),
                 )
+                .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", buildToolDeclarations())))
                 .put("inputAudioTranscription", JSONObject())
                 .put("outputAudioTranscription", JSONObject()),
+        )
+    }
+
+    private fun buildToolDeclarations(): JSONArray = JSONArray().apply {
+        fun decl(name: String, desc: String, params: JSONObject? = null) {
+            val obj = JSONObject()
+                .put("name", name)
+                .put("description", desc)
+            if (params != null) obj.put("parameters", params)
+            put(obj)
+        }
+        decl("flashlight_on", "Turn the phone flashlight/torch ON.")
+        decl("flashlight_off", "Turn the phone flashlight/torch OFF.")
+        decl("volume_up", "Raise phone media volume.")
+        decl("volume_down", "Lower phone media volume.")
+        decl("mute", "Mute phone media volume.")
+        decl("unmute", "Unmute phone media volume.")
+        decl("media_play_pause", "Play or pause current music/media.")
+        decl("media_next", "Skip to the next song/track.")
+        decl("media_previous", "Go to the previous song/track.")
+        decl("dnd_on", "Turn Do Not Disturb ON.")
+        decl("dnd_off", "Turn Do Not Disturb OFF.")
+        decl("ringer_normal", "Set ringer to normal.")
+        decl("ringer_vibrate", "Set ringer to vibrate.")
+        decl("ringer_silent", "Set ringer to silent.")
+        decl("open_wifi_settings", "Open the Android Wi-Fi settings panel.")
+        decl("open_bluetooth_settings", "Open Android Bluetooth settings.")
+        decl(
+            "brightness",
+            "Set screen brightness percentage (5-100).",
+            JSONObject()
+                .put("type", "OBJECT")
+                .put("properties", JSONObject().put("value", JSONObject().put("type", "INTEGER")))
+                .put("required", JSONArray().put("value")),
+        )
+        decl(
+            "open_app",
+            "Open an installed app by name (e.g. YouTube, WhatsApp, Chrome, Camera).",
+            JSONObject()
+                .put("type", "OBJECT")
+                .put("properties", JSONObject().put("query", JSONObject().put("type", "STRING")))
+                .put("required", JSONArray().put("query")),
+        )
+        decl(
+            "set_timer",
+            "Start a countdown timer for N minutes.",
+            JSONObject()
+                .put("type", "OBJECT")
+                .put("properties", JSONObject().put("value", JSONObject().put("type", "INTEGER")))
+                .put("required", JSONArray().put("value")),
+        )
+        decl(
+            "set_alarm",
+            "Set an alarm for a 24-hour hour (0-23) and minute (0-59).",
+            JSONObject()
+                .put("type", "OBJECT")
+                .put(
+                    "properties",
+                    JSONObject()
+                        .put("hour", JSONObject().put("type", "INTEGER"))
+                        .put("minute", JSONObject().put("type", "INTEGER")),
+                )
+                .put("required", JSONArray().put("hour")),
         )
     }
 

@@ -65,6 +65,7 @@ class NativeMainActivity : FragmentActivity() {
         applyAnshEdgeToEdge(darkTheme = true)
         super.onCreate(savedInstanceState)
         AnshNativeFacade.initializeActivity(this)
+        viewModel.attachActivity(this)
         handleIncomingIntent(intent)
 
         setContent {
@@ -114,6 +115,7 @@ class NativeMainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        viewModel.attachActivity(this)
         viewModel.refreshSystemState(this)
     }
 

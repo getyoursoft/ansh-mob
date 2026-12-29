@@ -70,13 +70,23 @@ class NotificationActions : BroadcastReceiver() {
                         val prefs = AnshPreferences(context)
                         val repo = ChatRepository(context, prefs)
                         val result = repo.sendMessage(replyText)
-                        AnshNotificationManager.postAssistantReply(
-                            context = context,
-                            notificationId = notificationId,
-                            title = if (result.providerLabel.isNotBlank()) "ANSH · ${result.providerLabel}" else "ANSH",
-                            message = result.content,
-                            allowInlineReply = true,
-                        )
+                        if (result.isError) {
+                            AnshNotificationManager.postAssistantReply(
+                                context = context,
+                                notificationId = notificationId,
+                                title = "ANSH · Retry needed",
+                                message = result.content.lineSequence().take(2).joinToString(" "),
+                                allowInlineReply = true,
+                            )
+                        } else {
+                            AnshNotificationManager.postAssistantReply(
+                                context = context,
+                                notificationId = notificationId,
+                                title = if (result.providerLabel.isNotBlank()) "ANSH · ${result.providerLabel}" else "ANSH",
+                                message = result.content,
+                                allowInlineReply = true,
+                            )
+                        }
                     } finally {
                         pending.finish()
                     }

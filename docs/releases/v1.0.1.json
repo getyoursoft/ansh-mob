@@ -1,0 +1,14 @@
+{
+  "versionName": "1.0.1",
+  "title": "ANSH 1.0.1",
+  "features": [
+    { "id": "live-models-v101", "title": "Dynamic active Gemini & Groq model discovery (fixes HTTP 404)" },
+    { "id": "persistent-login-v101", "title": "Instant persistent local login session (no repeated sign-in)" },
+    { "id": "tools-everywhere-v101", "title": "All phone tools wired in Chat, Gemini Live Voice & UI" }
+  ],
+  "fixes": [
+    { "id": "fix-404-models", "title": "Replaced shut-down gemini-2.0-flash and llama-3.3-70b-versatile" },
+    { "id": "fix-refresh-race", "title": "Serialized session refresh with Mutex so tokens never race" },
+    { "id": "fix-notif-error", "title": "Clean retry notification instead of misleading Mark Done on errors" }
+  ]
+}

@@ -227,43 +227,63 @@ class ChatRepository(
         val failures = mutableListOf<String>()
         for (provider in providers) {
             val secret = keys.readForRequest(provider.secretName) ?: continue
-            val result = runCatching {
-                when (provider.kind) {
-                    ProviderKind.GEMINI -> callGemini(secret, provider.model, systemPrompt, history, cleaned)
-                    ProviderKind.OPENAI_COMPAT -> callOpenAiCompat(
-                        endpoint = provider.endpoint,
-                        apiKey = secret,
-                        model = provider.model,
-                        systemPrompt = systemPrompt,
-                        history = history,
-                        userText = cleaned,
-                    )
+            val tried = mutableSetOf<String>()
+            val queue = ArrayDeque(provider.models)
+            var discovered = false
+            var lastErr = "empty response"
+
+            while (queue.isNotEmpty()) {
+                val model = queue.removeFirst()
+                if (!tried.add(model)) continue
+                val result = runCatching {
+                    when (provider.kind) {
+                        ProviderKind.GEMINI -> callGemini(secret, model, systemPrompt, history, cleaned)
+                        ProviderKind.OPENAI_COMPAT -> callOpenAiCompat(
+                            endpoint = provider.endpoint,
+                            apiKey = secret,
+                            model = model,
+                            systemPrompt = systemPrompt,
+                            history = history,
+                            userText = cleaned,
+                        )
+                    }
                 }
-            }
-            val text = result.getOrNull()?.trim()
-            if (!text.isNullOrEmpty()) {
-                val reply = ChatMessage(
-                    id = UUID.randomUUID().toString(),
-                    role = MessageRole.ASSISTANT,
-                    content = text,
-                    timestampMs = System.currentTimeMillis(),
-                    providerLabel = provider.displayName,
-                )
-                // Persist when invoked outside ViewModel (e.g., notification inline reply).
-                if (historyOverride == null) {
-                    val existing = preferences.loadMessages()
-                    val userMsg = ChatMessage(
+                val text = result.getOrNull()?.trim()
+                if (!text.isNullOrEmpty()) {
+                    val reply = ChatMessage(
                         id = UUID.randomUUID().toString(),
-                        role = MessageRole.USER,
-                        content = cleaned,
+                        role = MessageRole.ASSISTANT,
+                        content = text,
                         timestampMs = System.currentTimeMillis(),
+                        providerLabel = "${provider.displayName} · ${model.substringAfterLast('/')}",
                     )
-                    preferences.saveMessages(existing + userMsg + reply)
+                    if (historyOverride == null) {
+                        val existing = preferences.loadMessages()
+                        val userMsg = ChatMessage(
+                            id = UUID.randomUUID().toString(),
+                            role = MessageRole.USER,
+                            content = cleaned,
+                            timestampMs = System.currentTimeMillis(),
+                        )
+                        preferences.saveMessages(existing + userMsg + reply)
+                    }
+                    return@withContext reply
                 }
-                return@withContext reply
+                lastErr = result.exceptionOrNull()?.message?.take(120) ?: "empty response"
+                // Auth errors (401/403) won't succeed on another model of the same provider.
+                if (lastErr.startsWith("HTTP 401") || lastErr.startsWith("HTTP 403")) break
+                // If static candidates ran out with 404/400, dynamically discover active models once.
+                if (queue.isEmpty() && !discovered && (lastErr.startsWith("HTTP 404") || lastErr.startsWith("HTTP 400"))) {
+                    discovered = true
+                    val fresh = when (provider.secretName) {
+                        "geminiKey" -> AiModelResolver.discoverGeminiModels(secret)
+                        "groqKey" -> AiModelResolver.discoverGroqModels(secret)
+                        else -> emptyList()
+                    }
+                    fresh.filter { it !in tried }.forEach { queue.addLast(it) }
+                }
             }
-            val reason = result.exceptionOrNull()?.message?.take(100) ?: "empty response"
-            failures.add("${provider.displayName}: $reason")
+            failures.add("${provider.displayName}: $lastErr")
         }
 
         ChatMessage(
@@ -299,38 +319,38 @@ class ChatRepository(
     private fun buildProviderChain(): List<ProviderSpec> = listOf(
         ProviderSpec(
             secretName = "geminiKey",
-            displayName = "Gemini 2.0 Flash",
+            displayName = "Gemini",
             kind = ProviderKind.GEMINI,
             endpoint = "",
-            model = "gemini-2.0-flash",
+            models = AiModelResolver.geminiCandidates(),
         ),
         ProviderSpec(
             secretName = "groqKey",
-            displayName = "Groq Llama 3.3",
+            displayName = "Groq",
             kind = ProviderKind.OPENAI_COMPAT,
             endpoint = "https://api.groq.com/openai/v1/chat/completions",
-            model = "llama-3.3-70b-versatile",
+            models = AiModelResolver.groqCandidates(),
         ),
         ProviderSpec(
             secretName = "openrouterKey",
             displayName = "OpenRouter",
             kind = ProviderKind.OPENAI_COMPAT,
             endpoint = "https://openrouter.ai/api/v1/chat/completions",
-            model = "google/gemini-2.0-flash-001",
+            models = listOf("openrouter/free", "google/gemini-flash-latest", "openai/gpt-oss-120b"),
         ),
         ProviderSpec(
             secretName = "mistralKey",
-            displayName = "Mistral Small",
+            displayName = "Mistral",
             kind = ProviderKind.OPENAI_COMPAT,
             endpoint = "https://api.mistral.ai/v1/chat/completions",
-            model = "mistral-small-latest",
+            models = listOf("mistral-small-latest", "mistral-medium-latest"),
         ),
         ProviderSpec(
             secretName = "nvidiaKey",
-            displayName = "NVIDIA Llama",
+            displayName = "NVIDIA NIM",
             kind = ProviderKind.OPENAI_COMPAT,
             endpoint = "https://integrate.api.nvidia.com/v1/chat/completions",
-            model = "meta/llama-3.1-70b-instruct",
+            models = listOf("nvidia/nemotron-3.5-lightning", "nvidia/nemotron-3-ultra-550b-a55b"),
         ),
     ).filter { keys.readForRequest(it.secretName) != null }
 
@@ -430,7 +450,7 @@ class ChatRepository(
                 ""
             }
             if (code !in 200..299) {
-                error("HTTP $code")
+                error(AiModelResolver.extractErrorMessage(code, text))
             }
             text
         } finally {
@@ -445,6 +465,6 @@ class ChatRepository(
         val displayName: String,
         val kind: ProviderKind,
         val endpoint: String,
-        val model: String,
+        val models: List<String>,
     )
 }

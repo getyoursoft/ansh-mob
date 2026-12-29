@@ -2,6 +2,7 @@ package com.ansh.ai.platform.vision
 
 import android.graphics.Bitmap
 import android.util.Base64
+import com.ansh.ai.data.repository.AiModelResolver
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -123,29 +124,51 @@ object VisionAnalyzer {
             .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
             .toString()
 
-        val conn = (URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-            setRequestProperty("x-goog-api-key", apiKey)
-        }
-        return try {
-            OutputStreamWriter(conn.outputStream, StandardCharsets.UTF_8).use { it.write(body) }
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val raw = if (stream != null) BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { it.readText() } else ""
-            if (code !in 200..299) error("Gemini Vision HTTP $code")
-            val candidates = JSONObject(raw).optJSONArray("candidates") ?: error("Empty candidates")
-            val outParts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: error("Empty reply")
-            buildString {
-                for (i in 0 until outParts.length()) {
-                    append(outParts.optJSONObject(i)?.optString("text").orEmpty())
+        val tried = mutableSetOf<String>()
+        val queue = ArrayDeque(AiModelResolver.geminiCandidates())
+        var discovered = false
+        var lastError = "Gemini Vision failed"
+        while (queue.isNotEmpty()) {
+            val model = queue.removeFirst()
+            if (!tried.add(model)) continue
+            val conn = (URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("x-goog-api-key", apiKey)
+            }
+            val outcome = try {
+                OutputStreamWriter(conn.outputStream, StandardCharsets.UTF_8).use { it.write(body) }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val raw = if (stream != null) BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { it.readText() } else ""
+                if (code in 200..299) {
+                    val candidates = JSONObject(raw).optJSONArray("candidates") ?: error("Empty candidates")
+                    val outParts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: error("Empty reply")
+                    val txt = buildString {
+                        for (i in 0 until outParts.length()) {
+                            append(outParts.optJSONObject(i)?.optString("text").orEmpty())
+                        }
+                    }.trim()
+                    if (txt.isNotEmpty()) return txt
+                    "Empty response" to false
+                } else {
+                    AiModelResolver.extractErrorMessage(code, raw) to (code == 401 || code == 403)
                 }
-            }.trim()
-        } finally {
-            conn.disconnect()
+            } catch (e: Throwable) {
+                (e.message ?: "Network error") to false
+            } finally {
+                conn.disconnect()
+            }
+            lastError = outcome.first
+            if (outcome.second) break
+            if (queue.isEmpty() && !discovered && (lastError.startsWith("HTTP 404") || lastError.startsWith("HTTP 400"))) {
+                discovered = true
+                AiModelResolver.discoverGeminiModels(apiKey).filter { it !in tried }.forEach { queue.addLast(it) }
+            }
         }
+        error("Gemini Vision: $lastError")
     }
 }

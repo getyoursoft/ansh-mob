@@ -44,8 +44,10 @@ import com.ansh.ai.platform.device.DeviceInfoProvider
 import com.ansh.ai.platform.screen.ScreenShareService
 import com.ansh.ai.platform.security.BiometricHelper
 import com.ansh.ai.platform.tools.AnshToolRegistry
+import com.ansh.ai.platform.tools.LocalToolRouter
 import com.ansh.ai.platform.vision.VisionAnalyzer
 import com.jarvis.phone.AnshNativeFacade
+import java.lang.ref.WeakReference
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -80,6 +82,12 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
 
     val screenShareState: StateFlow<ScreenShareState> = ScreenShareService.state
 
+    @Volatile private var activityRef: WeakReference<Activity>? = null
+
+    fun attachActivity(activity: Activity) {
+        activityRef = WeakReference(activity)
+    }
+
     private val voiceEngine = VoiceEngine(
         context = appCtx,
         geminiKeyProvider = { secretRepo.readForRequest("geminiKey") },
@@ -90,6 +98,8 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
                 "\nUser memory:\n" + memories.joinToString("\n") { "- [${it.category}] ${it.content}" }
             }
             "You are ANSH, a smart personal AI voice assistant built for ${_uiState.value.userName} by Anshu Dubey. " +
+                "You can control this Android phone via the declared functions (flashlight, apps, volume, media, timer, alarm, wifi/bluetooth settings, dnd, ringer, brightness). " +
+                "Whenever the user asks for a phone action, call the matching tool immediately and then briefly confirm the result in voice. " +
                 "Keep replies warm, natural, crisp, and conversational.$memText"
         },
         onTurnTranscript = { userText, assistantText ->
@@ -123,6 +133,28 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(messages = merged) }
                 viewModelScope.launch(Dispatchers.IO) { prefs.saveMessages(merged) }
             }
+        },
+        onToolCall = { toolId, value, query, hour, minute ->
+            val def = AnshToolRegistry.catalog.firstOrNull { it.id == toolId }
+            val res = AnshToolRegistry.execute(
+                activity = activityRef?.get(),
+                context = appCtx,
+                toolId = toolId,
+                value = value,
+                query = query,
+                hour = hour,
+                minute = minute,
+            )
+            val record = ToolActionRecord(
+                id = UUID.randomUUID().toString(),
+                toolId = toolId,
+                summary = res.summary,
+                ok = res.ok,
+                risk = def?.risk ?: ToolRisk.LOW,
+                timestampMs = System.currentTimeMillis(),
+            )
+            _uiState.update { it.copy(toolHistory = (listOf(record) + it.toolHistory).take(40)) }
+            res.ok to res.summary
         },
     )
     val voiceState: StateFlow<VoiceSnapshot> = voiceEngine.snapshot
@@ -372,11 +404,43 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) { prefs.saveMessages(updatedMessages) }
 
         viewModelScope.launch {
-            val reply = chatRepo.sendMessage(
-                userText = cleaned,
-                historyOverride = historySnapshot,
-                memoriesOverride = memoriesSnapshot,
-            )
+            // Fast local tool execution for direct phone commands (works offline too!).
+            val matched = LocalToolRouter.match(cleaned)
+            val reply = if (matched != null) {
+                val def = AnshToolRegistry.catalog.firstOrNull { it.id == matched.toolId }
+                val res = AnshToolRegistry.execute(
+                    activity = activityRef?.get(),
+                    context = appCtx,
+                    toolId = matched.toolId,
+                    value = matched.value,
+                    query = matched.query,
+                    hour = matched.hour,
+                    minute = matched.minute,
+                )
+                val record = ToolActionRecord(
+                    id = UUID.randomUUID().toString(),
+                    toolId = matched.toolId,
+                    summary = res.summary,
+                    ok = res.ok,
+                    risk = def?.risk ?: ToolRisk.LOW,
+                    timestampMs = System.currentTimeMillis(),
+                )
+                _uiState.update { it.copy(toolHistory = (listOf(record) + it.toolHistory).take(40)) }
+                ChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    role = MessageRole.ASSISTANT,
+                    content = res.summary,
+                    timestampMs = System.currentTimeMillis(),
+                    providerLabel = "Phone Tool",
+                    isError = !res.ok,
+                )
+            } else {
+                chatRepo.sendMessage(
+                    userText = cleaned,
+                    historyOverride = historySnapshot,
+                    memoriesOverride = memoriesSnapshot,
+                )
+            }
             val allMessages = _uiState.value.messages + reply
             _uiState.update { it.copy(messages = allMessages, isSendingChat = false) }
             viewModelScope.launch(Dispatchers.IO) { prefs.saveMessages(allMessages) }
@@ -386,7 +450,7 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.value.speechLanguage,
                 )
             }
-            if (_uiState.value.notificationsEnabled && !fromVoice && !reply.isError) {
+            if (_uiState.value.notificationsEnabled && !fromVoice && !reply.isError && matched == null) {
                 AnshNotificationManager.postAssistantReply(
                     context = appCtx,
                     title = if (reply.providerLabel.isNotBlank()) "ANSH · ${reply.providerLabel}" else "ANSH",
