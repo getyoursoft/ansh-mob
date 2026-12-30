@@ -7,12 +7,14 @@ import com.ansh.ai.data.models.GeminiVoice
 import com.ansh.ai.data.models.SpeechLanguage
 import com.ansh.ai.data.models.VoiceSnapshot
 import com.ansh.ai.data.models.VoiceState
+import com.ansh.ai.data.repository.AiModelResolver
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -28,6 +30,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.ByteString
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -91,7 +94,7 @@ class VoiceSessionManager(
     private val ttsEngine = StreamingTtsEngine(scope, whisperModeProvider)
 
     // Independent async server-frame pipeline so WS callback returns immediately without stalling audio.
-    private val serverQueue = Channel<Pair<Long, String>>(capacity = 256)
+    private val serverQueue = Channel<Triple<Long, WebSocket, String>>(capacity = 256)
 
     private val sessionSeq = AtomicLong(0L)
     private val setupComplete = AtomicBoolean(false)
@@ -102,17 +105,19 @@ class VoiceSessionManager(
     private val recentTurns = ArrayDeque<Pair<String, String>>(MAX_CONTINUITY_TURNS)
 
     @Volatile private var activeWs: WebSocket? = null
+    @Volatile private var liveModels: List<String> = AiModelResolver.geminiLiveCandidates()
     @Volatile private var activeModelIndex: Int = 0
+    @Volatile private var useMinimalSetup: Boolean = false
     @Volatile private var pendingPromptText: String? = null
     @Volatile private var streamMicWhenReady: Boolean = true
     @Volatile private var activeLanguage: SpeechLanguage = SpeechLanguage.HINGLISH
     @Volatile private var sessionOpenMs: Long = 0L
+    private var setupWatchdogJob: Job? = null
 
     init {
         scope.launch {
-            for ((gen, raw) in serverQueue) {
+            for ((gen, ws, raw) in serverQueue) {
                 if (sessionSeq.get() != gen) continue
-                val ws = activeWs ?: continue
                 runCatching { handleServerMessage(gen, ws, raw) }
             }
         }
@@ -156,7 +161,15 @@ class VoiceSessionManager(
         }
 
         activeModelIndex = 0
-        openSessionAttempt(key, voice, language, isRecovery = false)
+        useMinimalSetup = false
+        scope.launch {
+            val discovered = AiModelResolver.discoverGeminiLiveModels(key)
+            val fallback = AiModelResolver.geminiLiveCandidates()
+            liveModels = (discovered + fallback).distinct()
+            if (!userStopped.get()) {
+                openSessionAttempt(key, voice, language, isRecovery = false)
+            }
+        }
     }
 
     fun speakViaLive(text: String, language: SpeechLanguage) {
@@ -189,6 +202,8 @@ class VoiceSessionManager(
     fun stopSession() {
         userStopped.set(true)
         val deadGen = sessionSeq.incrementAndGet()
+        setupWatchdogJob?.cancel()
+        setupWatchdogJob = null
         setupComplete.set(false)
         pendingPromptText = null
         activeWs?.let { ws ->
@@ -228,6 +243,8 @@ class VoiceSessionManager(
         isRecovery: Boolean,
     ) {
         val gen = sessionSeq.incrementAndGet()
+        setupWatchdogJob?.cancel()
+        setupWatchdogJob = null
         setupComplete.set(false)
         activeWs?.let { ws ->
             activeWs = null
@@ -236,23 +253,19 @@ class VoiceSessionManager(
         captureEngine.stop()
         bargeInController.reset()
 
-        val modelName = LIVE_MODELS.getOrElse(activeModelIndex) { LIVE_MODELS.first() }
+        val modelName = liveModels.getOrElse(activeModelIndex) { liveModels.first() }
         sessionOpenMs = SystemClock.elapsedRealtime()
         responseEngine.markTurnStart(sessionOpenMs)
 
         _snapshot.update {
             it.copy(
-                state = VoiceState.THINKING,
+                state = if (streamMicWhenReady) VoiceState.LISTENING else VoiceState.GENERATING_AUDIO,
                 isLiveConnected = false,
                 activeEngine = "Gemini Live",
                 activeVoice = voice.voiceName,
                 partialTranscript = "",
                 errorMessage = null,
-                statusDetail = if (isRecovery) {
-                    "Recovering session (${reconnectAttempts.get()}/$MAX_RECONNECTS)..."
-                } else {
-                    "Connecting..."
-                },
+                statusDetail = "",
                 metrics = it.metrics.copy(
                     lastSttEngine = "Gemini Live",
                     lastTtsEngine = "Gemini Live (${voice.voiceName})",
@@ -262,6 +275,14 @@ class VoiceSessionManager(
 
         focusController.acquireAndRoute()
         ttsEngine.prepare { sessionSeq.get() == gen }
+
+        // Watchdog: if a model stalls without setupComplete (or hangs), rotate cleanly.
+        setupWatchdogJob = scope.launch {
+            delay(SETUP_TIMEOUT_MS)
+            if (sessionSeq.get() == gen && !setupComplete.get() && !userStopped.get()) {
+                tryNextModelOrFail(gen, key, voice, language, "Model $modelName timed out.")
+            }
+        }
 
         val request = Request.Builder()
             .url("$LIVE_WS_BASE?key=$key")
@@ -273,13 +294,19 @@ class VoiceSessionManager(
                     webSocket.close(1000, "stale")
                     return
                 }
-                val setupPayload = buildSetupJson(modelName, voice, language).toString()
+                val setupPayload = buildSetupJson(modelName, voice, language, minimal = useMinimalSetup).toString()
                 webSocket.send(setupPayload)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (sessionSeq.get() != gen) return
-                serverQueue.trySend(gen to text)
+                serverQueue.trySend(Triple(gen, webSocket, text))
+            }
+
+            // CRITICAL: Gemini Live BidiGenerateContent sends JSON frames as binary ByteStrings!
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                if (sessionSeq.get() != gen) return
+                serverQueue.trySend(Triple(gen, webSocket, bytes.utf8()))
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -289,9 +316,8 @@ class VoiceSessionManager(
                     failSession(gen, "Gemini API key rejected (HTTP $code). Check Settings → Keystore API keys.")
                     return
                 }
-                if (!setupComplete.get() && activeModelIndex + 1 < LIVE_MODELS.size) {
-                    activeModelIndex += 1
-                    scope.launch { openSessionAttempt(key, voice, language, isRecovery = false) }
+                if (!setupComplete.get()) {
+                    tryNextModelOrFail(gen, key, voice, language, response?.message ?: t.message ?: "Connection dropped.")
                     return
                 }
                 attemptRecoveryOrFail(gen, key, voice, language, response?.message ?: t.message ?: "Connection dropped.")
@@ -303,9 +329,8 @@ class VoiceSessionManager(
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 if (sessionSeq.get() != gen || userStopped.get()) return
-                if (!setupComplete.get() && activeModelIndex + 1 < LIVE_MODELS.size && code != 1000) {
-                    activeModelIndex += 1
-                    scope.launch { openSessionAttempt(key, voice, language, isRecovery = false) }
+                if (!setupComplete.get() && code != 1000) {
+                    tryNextModelOrFail(gen, key, voice, language, reason.ifBlank { "Closed ($code)" })
                     return
                 }
                 if (code == 1000 || code == 1001) {
@@ -316,6 +341,30 @@ class VoiceSessionManager(
             }
         })
         activeWs = ws
+    }
+
+    private fun tryNextModelOrFail(
+        gen: Long,
+        key: String,
+        voice: GeminiVoice,
+        language: SpeechLanguage,
+        reason: String,
+    ) {
+        if (sessionSeq.get() != gen || userStopped.get()) return
+        // First retry the same model once with minimal setup (drops optional tools/transcriptions)
+        // in case a model rejects extra setup fields with 1007/1008.
+        if (!useMinimalSetup) {
+            useMinimalSetup = true
+            scope.launch { openSessionAttempt(key, voice, language, isRecovery = false) }
+            return
+        }
+        useMinimalSetup = false
+        if (activeModelIndex + 1 < liveModels.size) {
+            activeModelIndex += 1
+            scope.launch { openSessionAttempt(key, voice, language, isRecovery = false) }
+            return
+        }
+        failSession(gen, "Gemini Live unavailable: $reason")
     }
 
     private fun attemptRecoveryOrFail(
@@ -331,9 +380,9 @@ class VoiceSessionManager(
             val backoffMs = (600L * (1L shl (attempt - 1))).coerceAtMost(3_000L)
             _snapshot.update {
                 it.copy(
-                    state = VoiceState.THINKING,
+                    state = if (streamMicWhenReady) VoiceState.LISTENING else VoiceState.GENERATING_AUDIO,
                     isLiveConnected = false,
-                    statusDetail = "Reconnecting ($attempt/$MAX_RECONNECTS)...",
+                    statusDetail = "",
                     metrics = it.metrics.copy(reconnectCount = it.metrics.reconnectCount + 1),
                 )
             }
@@ -353,11 +402,10 @@ class VoiceSessionManager(
 
         msg.optJSONObject("error")?.let { errObj ->
             val errMsg = errObj.optString("message", "Gemini Live server error")
-            if (!setupComplete.get() && activeModelIndex + 1 < LIVE_MODELS.size) {
-                activeModelIndex += 1
+            if (!setupComplete.get()) {
                 val key = geminiKeyProvider()?.trim().orEmpty()
                 if (key.isNotEmpty()) {
-                    scope.launch { openSessionAttempt(key, geminiVoiceProvider(), activeLanguage, isRecovery = false) }
+                    tryNextModelOrFail(gen, key, geminiVoiceProvider(), activeLanguage, errMsg)
                     return
                 }
             }
@@ -366,6 +414,8 @@ class VoiceSessionManager(
         }
 
         if (msg.has("setupComplete") || msg.has("bidiGenerateContentSetupComplete")) {
+            setupWatchdogJob?.cancel()
+            setupWatchdogJob = null
             setupComplete.set(true)
             reconnectAttempts.set(0)
             val connectMs = (SystemClock.elapsedRealtime() - sessionOpenMs).coerceAtLeast(1L)
@@ -374,7 +424,7 @@ class VoiceSessionManager(
                     state = if (streamMicWhenReady) VoiceState.LISTENING else VoiceState.GENERATING_AUDIO,
                     isLiveConnected = true,
                     errorMessage = null,
-                    statusDetail = if (recentTurns.isNotEmpty()) "Live · Context restored" else "Live connected",
+                    statusDetail = if (recentTurns.isNotEmpty()) "Context restored" else "Listening...",
                     metrics = it.metrics.copy(sttMs = connectMs),
                 )
             }
@@ -458,7 +508,7 @@ class VoiceSessionManager(
                 if (inline != null) {
                     val mime = inline.optString("mimeType", inline.optString("mime_type", ""))
                     val b64 = inline.optString("data", "")
-                    if (mime.startsWith("audio/pcm", ignoreCase = true) && b64.isNotEmpty()) {
+                    if ((mime.startsWith("audio/pcm", ignoreCase = true) || mime.startsWith("audio/l16", ignoreCase = true)) && b64.isNotEmpty()) {
                         val pcm = runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull()
                         if (pcm != null && pcm.isNotEmpty()) {
                             val firstAudio = responseEngine.recordFirstAudioIfNeeded()
@@ -570,6 +620,7 @@ class VoiceSessionManager(
         modelName: String,
         voice: GeminiVoice,
         language: SpeechLanguage,
+        minimal: Boolean = false,
     ): JSONObject {
         val langHint = when (language) {
             SpeechLanguage.HINGLISH -> "Speak naturally in crisp Hinglish (Hindi + English mix) with warm, crystal-clear pronunciation."
@@ -589,33 +640,33 @@ class VoiceSessionManager(
             }
         }
         val sysPrompt = systemPromptProvider().trim() + "\n" + langHint + continuityBlock
-        return JSONObject().put(
-            "setup",
-            JSONObject()
-                .put("model", modelName)
-                .put(
-                    "generationConfig",
-                    JSONObject()
-                        .put("responseModalities", JSONArray().put("AUDIO"))
-                        .put(
-                            "speechConfig",
+        val setup = JSONObject()
+            .put("model", modelName)
+            .put(
+                "generationConfig",
+                JSONObject()
+                    .put("responseModalities", JSONArray().put("AUDIO"))
+                    .put(
+                        "speechConfig",
+                        JSONObject().put(
+                            "voiceConfig",
                             JSONObject().put(
-                                "voiceConfig",
-                                JSONObject().put(
-                                    "prebuiltVoiceConfig",
-                                    JSONObject().put("voiceName", voice.voiceName),
-                                ),
+                                "prebuiltVoiceConfig",
+                                JSONObject().put("voiceName", voice.voiceName),
                             ),
                         ),
-                )
-                .put(
-                    "systemInstruction",
-                    JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sysPrompt))),
-                )
-                .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", buildToolDeclarations())))
-                .put("inputAudioTranscription", JSONObject())
-                .put("outputAudioTranscription", JSONObject()),
-        )
+                    ),
+            )
+            .put(
+                "systemInstruction",
+                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sysPrompt))),
+            )
+        if (!minimal) {
+            setup.put("tools", JSONArray().put(JSONObject().put("functionDeclarations", buildToolDeclarations())))
+            setup.put("inputAudioTranscription", JSONObject())
+            setup.put("outputAudioTranscription", JSONObject())
+        }
+        return JSONObject().put("setup", setup)
     }
 
     private fun buildToolDeclarations(): JSONArray = JSONArray().apply {
@@ -674,12 +725,7 @@ class VoiceSessionManager(
     companion object {
         private const val LIVE_WS_BASE =
             "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
-        private val LIVE_MODELS = listOf(
-            "models/gemini-4-live",
-            "models/gemini-live-1",
-            "models/gemini-2.5-flash-native-audio-preview-12-2025",
-            "models/gemini-3.8-live",
-        )
+        private const val SETUP_TIMEOUT_MS = 7_000L
         private const val MAX_RECONNECTS = 3
         private const val MAX_CONTINUITY_TURNS = 8
     }

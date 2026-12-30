@@ -250,7 +250,7 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
                             body = when (snap.state) {
                                 VoiceState.LISTENING -> snap.partialTranscript.ifBlank { "Listening..." }
                                 VoiceState.TRANSCRIBING -> "Transcribing..."
-                                VoiceState.THINKING -> "Connecting..."
+                                VoiceState.THINKING -> "Listening..."
                                 VoiceState.GENERATING_AUDIO -> "Preparing voice..."
                                 VoiceState.SPEAKING -> snap.lastSpokenReply
                                 else -> "Dynamic Island active"

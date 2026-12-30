@@ -29,7 +29,69 @@ object AiModelResolver {
     )
 
     @Volatile private var cachedGemini: Pair<Long, List<String>>? = null
+    @Volatile private var cachedGeminiLive: Pair<Long, List<String>>? = null
     @Volatile private var cachedGroq: Pair<Long, List<String>>? = null
+
+    private val defaultGeminiLiveModels = listOf(
+        "models/gemini-live-1",
+        "models/gemini-4-live",
+        "models/gemini-2.5-flash-native-audio-preview-12-2025",
+        "models/gemini-2.5-flash-native-audio-latest",
+        "models/gemini-3.8-live",
+    )
+
+    fun geminiLiveCandidates(): List<String> {
+        val hit = cachedGeminiLive
+        return if (hit != null && System.currentTimeMillis() - hit.first < CACHE_TTL_MS) {
+            (hit.second + defaultGeminiLiveModels).distinct()
+        } else {
+            defaultGeminiLiveModels
+        }
+    }
+
+    /** Dynamically queries `/v1beta/models` for models supporting `bidiGenerateContent`. */
+    fun discoverGeminiLiveModels(apiKey: String): List<String> {
+        val hit = cachedGeminiLive
+        if (hit != null && System.currentTimeMillis() - hit.first < CACHE_TTL_MS) return hit.second
+        val found = runCatching {
+            val raw = getJson(
+                "https://generativelanguage.googleapis.com/v1beta/models",
+                mapOf("x-goog-api-key" to apiKey),
+            )
+            val arr = JSONObject(raw).optJSONArray("models") ?: return@runCatching emptyList()
+            val scored = mutableListOf<Pair<Int, String>>()
+            for (i in 0 until arr.length()) {
+                val m = arr.optJSONObject(i) ?: continue
+                val fullName = m.optString("name").trim()
+                if (fullName.isEmpty()) continue
+                val methods = m.optJSONArray("supportedGenerationMethods") ?: continue
+                var supportsBidi = false
+                for (j in 0 until methods.length()) {
+                    if (methods.optString(j).equals("bidiGenerateContent", ignoreCase = true)) {
+                        supportsBidi = true
+                        break
+                    }
+                }
+                if (!supportsBidi) continue
+                val normalized = if (fullName.startsWith("models/")) fullName else "models/$fullName"
+                val lower = normalized.lowercase()
+                if (lower.contains("translate") || lower.contains("transcribe") || lower.contains("gemini-2.0")) continue
+                val score = when {
+                    lower == "models/gemini-live-1" -> 100
+                    lower == "models/gemini-4-live" -> 95
+                    lower.contains("native-audio-latest") -> 90
+                    lower.contains("native-audio") -> 88
+                    lower.contains("live-duplex") -> 75
+                    lower.contains("live") -> 70
+                    else -> 40
+                }
+                scored.add(score to normalized)
+            }
+            scored.sortedByDescending { it.first }.map { it.second }.distinct().take(8)
+        }.getOrDefault(emptyList())
+        if (found.isNotEmpty()) cachedGeminiLive = System.currentTimeMillis() to found
+        return found
+    }
 
     fun geminiCandidates(): List<String> {
         val hit = cachedGemini

@@ -238,7 +238,7 @@ fun VoiceScreen(
                 text = when (voiceState.state) {
                     VoiceState.LISTENING -> if (voiceState.isMuted) "Mic muted — tap Unmute to talk." else "Go ahead, I'm listening live."
                     VoiceState.TRANSCRIBING -> "Understanding what you said..."
-                    VoiceState.THINKING -> "Connecting to Gemini Live..."
+                    VoiceState.THINKING -> "Go ahead, I'm listening live."
                     VoiceState.GENERATING_AUDIO -> "Preparing Gemini Live voice..."
                     VoiceState.SPEAKING -> "Speak or tap Stop anytime to interrupt."
                     VoiceState.ERROR -> voiceState.errorMessage ?: "Something went wrong."
