@@ -4,13 +4,13 @@
 ### Autonomous Android Voice Assistant • Dynamic Island HUD • Real-Time Google TTS • Auto-Updater
 **Created & Developed by [Anshu Dubey](https://getyoursoft.vercel.app)**
 
-[![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B%20(arm64)-brightgreen.svg)](https://github.com/mastgamerz37-ux/ansh-mob/releases/latest)
-[![Auto-Updater](https://img.shields.io/badge/Auto--Updater-Enabled-brightgreen.svg)](https://github.com/mastgamerz37-ux/ansh-mob/releases)
-[![PC Companion](https://img.shields.io/badge/PC%20Companion-ansh--ai-blue.svg)](https://github.com/mastgamerz37-ux/ansh-ai)
+[![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B%20(arm64)-brightgreen.svg)](https://github.com/getyoursoft/ansh-mob/releases/latest)
+[![Auto-Updater](https://img.shields.io/badge/Auto--Updater-Enabled-brightgreen.svg)](https://github.com/getyoursoft/ansh-mob/releases)
+[![PC Companion](https://img.shields.io/badge/PC%20Companion-ansh--ai-blue.svg)](https://github.com/getyoursoft/ansh-ai)
 [![Website](https://img.shields.io/badge/Website-getyoursoft.vercel.app-black.svg)](https://getyoursoft.vercel.app)
 
 > 🌐 **Website & PC App:** [https://getyoursoft.vercel.app](https://getyoursoft.vercel.app)
-> 💻 **Windows / Desktop Companion:** [mastgamerz37-ux/ansh-ai](https://github.com/mastgamerz37-ux/ansh-ai)
+> 💻 **Windows / Desktop Companion:** [getyoursoft/ansh-ai](https://github.com/getyoursoft/ansh-ai)
 
 </div>
 
@@ -18,7 +18,7 @@
 
 ## 🌟 What is ANSH Mobile?
 
-**ANSH Mobile** (`com.ansh.ai`) is the Android companion to **[ANSH PC](https://github.com/mastgamerz37-ux/ansh-ai)** — a fast, matte-black, bezel-less personal AI assistant that **hears, speaks naturally in Hinglish/Hindi/English, remembers you, controls your phone & Smart TV, and updates itself automatically from GitHub**.
+**ANSH Mobile** (`com.ansh.ai`) is the Android companion to **[ANSH PC](https://github.com/getyoursoft/ansh-ai)** — a fast, matte-black, bezel-less personal AI assistant that **hears, speaks naturally in Hinglish/Hindi/English, remembers you, controls your phone & Smart TV, and updates itself automatically from GitHub**.
 
 ---
 
@@ -31,7 +31,7 @@
 | 🏝️ **Dynamic Island & Standby Mode** | Event-driven floating notch pill & live answer card that appears only when active and auto-hides after 5 seconds, plus an ambient lock-screen Standby dock. |
 | 😎 **Sharp Hinglish Personality** | Witty, confident, playfully savage best-friend tone in Hinglish, Hindi, or English — zero robotic corporate fluff. |
 | 📱 **Native Phone Automation** | Opens apps, toggles torch/volume/brightness/DND, sets alarms/timers/reminders, calls/messages contacts, reads notifications, and runs multi-step phone tasks with a floating **STOP** button. |
-| 📺 **Smart TV & Remote PC Control** | Pairs with your **[ANSH Windows PC](https://github.com/mastgamerz37-ux/ansh-ai)** (via QR/Tailscale) and Android TVs for voice & visual control, casting, and routine sync. |
+| 📺 **Smart TV & Remote PC Control** | Pairs with your **[ANSH Windows PC](https://github.com/getyoursoft/ansh-ai)** (via QR/Tailscale) and Android TVs for voice & visual control, casting, and routine sync. |
 | 🔄 **Automatic In-App Updates** | Every push to `main` builds a signed arm64 release APK and publishes `android-update.json`. The app checks every 15 min / on launch, auto-downloads on Wi-Fi, and pops up **"New update is here! → Install now"**. |
 | ⚡ **Auto Model Failover** | Automatically rotates past spent/rate-limited models & keys across Gemini, Groq, OpenRouter, NVIDIA, and Mistral — with manual quota reset in Settings. |
 
@@ -40,7 +40,7 @@
 ## 📦 Download & Install
 
 1. Download the latest signed release APK directly on your phone:
-   👉 **[Download Latest ANSH APK](https://github.com/mastgamerz37-ux/ansh-mob/releases/latest)**
+   👉 **[Download Latest ANSH APK](https://github.com/getyoursoft/ansh-mob/releases/latest)**
 2. Open the downloaded `.apk` and install it.
 3. **Android 13–16 Accessibility Unlock (one-time):**
    If Android shows *"For your security, this setting is currently unavailable"*:
@@ -96,9 +96,9 @@ Pushing to `main` automatically runs [`.github/workflows/release.yml`](.github/w
 
 - **Lead Developer:** **Anshu Dubey**
 - **Website:** [https://getyoursoft.vercel.app](https://getyoursoft.vercel.app)
-- **GitHub:** [@mastgamerz37-ux](https://github.com/mastgamerz37-ux)
-- **Android App:** [mastgamerz37-ux/ansh-mob](https://github.com/mastgamerz37-ux/ansh-mob)
-- **PC Companion:** [mastgamerz37-ux/ansh-ai](https://github.com/mastgamerz37-ux/ansh-ai)
+- **GitHub:** [@getyoursoft](https://github.com/getyoursoft)
+- **Android App:** [getyoursoft/ansh-mob](https://github.com/getyoursoft/ansh-mob)
+- **PC Companion:** [getyoursoft/ansh-ai](https://github.com/getyoursoft/ansh-ai)
 
 ---
 

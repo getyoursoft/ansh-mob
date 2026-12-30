@@ -2,7 +2,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { getAuthService } from "../../../lib/bootstrap.js";
 import { AuthHttpError, getBearerToken, getClientIp, requireMethod, sendError } from "../../../lib/http.js";
 
-const RELEASES_API = "https://api.github.com/repos/mastgamerz37-ux/ansh-mob/releases/latest";
+const RELEASES_API = "https://api.github.com/repos/getyoursoft/ansh-mob/releases/latest";
 
 interface GithubAsset {
   name?: string;

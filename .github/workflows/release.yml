@@ -1,4 +1,4 @@
-# Release Android APK builder for mastgamerz37-ux/ansh-mob.
+# Release Android APK builder for getyoursoft/ansh-mob.
 # Triggers on version tags (e.g., `v1.0.0`) or manually from GitHub Actions -> Release.
 # Regular pushes to `main` do NOT publish auto-updates.
 name: Release
