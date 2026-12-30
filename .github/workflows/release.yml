@@ -122,6 +122,7 @@ jobs:
         if: env.CAN_PUBLISH == 'true'
         env:
           PUBLISH: "true"
+          GH_TOKEN: ${{ github.token }}
         run: |
           echo "Inspecting APK contents for native-only verification..."
           if unzip -l "$APK_FILE" | grep -E "assets/.*\.(js|mjs|jsx|tsx)$"; then
@@ -129,7 +130,7 @@ jobs:
             exit 1
           fi
           unzip -l "$APK_FILE" | grep -q "lib/arm64-v8a/libjarvis_studio_gui_lib.so" || { echo "::error::Missing Rust core .so!"; exit 1; }
-          node ../scripts/build-android-update.mjs "$APK_FILE" android-update.json
+          node ../scripts/build-android-update.mjs "$APK_FILE" android-update.json || { echo "::error::build-android-update.mjs failed (see log)"; exit 1; }
 
       - name: Publish GitHub release (v tag or manual publish)
         if: env.CAN_PUBLISH == 'true' && (inputs.publish_release == true || startsWith(github.ref, 'refs/tags/v'))

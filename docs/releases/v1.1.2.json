@@ -1,0 +1,14 @@
+{
+  "versionName": "1.1.2",
+  "title": "ANSH 1.1.2",
+  "features": [
+    { "id": "live-discovery-v112", "title": "Dynamic Gemini Live bidiGenerateContent model discovery & setup watchdog" }
+  ],
+  "fixes": [
+    { "id": "fix-live-binary-frames", "title": "Fixed missing binary ByteString WebSocket handler that dropped Gemini Live setupComplete & audio frames" },
+    { "id": "fix-live-ws-race", "title": "Eliminated activeWs race condition when queueing setupComplete & early audio frames" },
+    { "id": "fix-live-minimal-setup", "title": "Added automatic minimal-setup fallback for models rejecting optional tools/transcription fields" },
+    { "id": "fix-remove-connecting", "title": "Removed stuck 'Connecting to Gemini Live...' UI text" },
+    { "id": "fix-ci-gh-token", "title": "Authenticated release verifier against GitHub API to avoid runner rate limits" }
+  ]
+}

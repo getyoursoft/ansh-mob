@@ -94,10 +94,21 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const inspected = { packageId: inspect("application-id"), versionName: inspect("version-name"), versionCode: Number(inspect("version-code")), minSdk: Number(inspect("min-sdk")), arm64: analyze(["files", "list"]).includes("/lib/arm64-v8a/") };
   const manifest = createManifest(config, notes, readFileSync(apkPath), inspected);
   if (process.env.PUBLISH === "true") {
+    const ghToken = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || "";
     const anchor = await verifyPublishedOrder(manifest, async (url) => {
-      const response = await fetch(url, { headers: { "User-Agent": "JARVIS-release" }, signal: AbortSignal.timeout(30000) });
-      if (!response.ok) throw new Error(`Cannot verify published build numbers: HTTP ${response.status}`);
-      return response.json();
+      const headers = { "User-Agent": "JARVIS-release" };
+      if (ghToken && url.startsWith("https://api.github.com/")) {
+        headers.Authorization = `Bearer ${ghToken}`;
+      }
+      let lastStatus = 0;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const response = await fetch(url, { headers, signal: AbortSignal.timeout(30000) });
+        if (response.ok) return response.json();
+        lastStatus = response.status;
+        if (lastStatus !== 429 && lastStatus < 500) break;
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      }
+      throw new Error(`Cannot verify published build numbers (${url}): HTTP ${lastStatus}`);
     });
     if (anchor) {
       const previous = `${apkPath}.previous-check.apk`;
