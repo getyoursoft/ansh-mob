@@ -11,8 +11,8 @@ import kotlinx.coroutines.flow.StateFlow
  * Compatibility facade over the modular low-latency voice pipeline in `com.ansh.ai.platform.voice`:
  * `AudioCaptureEngine` (VAD) → `BargeInController` → `SpeechRecognitionEngine` (STT)
  * → `StreamingResponseEngine` (LLM stream + tools) → `StreamingTtsEngine` (24 kHz output)
- * managed by `VoiceSessionManager` with `AudioFocusController` & session recovery.
- * Zero Android TTS / Whisper fallback — pure Gemini Live native audio.
+ * managed by `VoiceSessionManager` with `AudioFocusController`, background foreground service,
+ * smooth Dynamic Island sync & session recovery.
  */
 class VoiceEngine(
     context: Context,
@@ -22,6 +22,8 @@ class VoiceEngine(
     systemPromptProvider: () -> String,
     onTurnTranscript: (userText: String, assistantText: String) -> Unit,
     onToolCall: (suspend (toolId: String, value: Int, query: String, hour: Int, minute: Int) -> Pair<Boolean, String>)? = null,
+    onSessionStateChanged: ((active: Boolean, isMicSession: Boolean) -> Unit)? = null,
+    onOverlayUpdate: ((visible: Boolean, active: Boolean, expanded: Boolean, status: String, title: String, body: String) -> Unit)? = null,
 ) {
     private val manager = VoiceSessionManager(
         context = context,
@@ -31,6 +33,8 @@ class VoiceEngine(
         systemPromptProvider = systemPromptProvider,
         onTurnTranscript = onTurnTranscript,
         onToolCall = onToolCall,
+        onSessionStateChanged = onSessionStateChanged,
+        onOverlayUpdate = onOverlayUpdate,
     )
 
     val snapshot: StateFlow<VoiceSnapshot> = manager.snapshot
@@ -47,7 +51,7 @@ class VoiceEngine(
 
     fun applyWhisperVolume(enabled: Boolean) = manager.applyWhisperVolume(enabled)
 
-    fun stopSession() = manager.stopSession()
+    fun stopSession(resumeWakeWord: Boolean = true) = manager.stopSession(resumeWakeWord)
 
     fun release() = manager.release()
 }

@@ -1,5 +1,6 @@
 package com.jarvis.phone
 
+import android.animation.LayoutTransition
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -10,6 +11,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.Log
@@ -21,20 +23,16 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * Native cross-app floating Dynamic Island for ANSH.
+ * Smooth, flicker-free cross-app floating Dynamic Island for ANSH.
  *
- * The React DynamicIsland.jsx renders smoothly while ANSH is in front; the moment the
- * user leaves ANSH (Home screen, WhatsApp, YouTube, etc.), this overlay keeps the live
- * Dynamic Island visible at the top notch whenever ANSH is active (listening, thinking,
- * working, speaking) or within 5 s of finishing a reply.
- *
- * Uses TYPE_ACCESSIBILITY_OVERLAY when Accessibility is enabled (zero extra permission),
- * falling back to TYPE_APPLICATION_OVERLAY when "Display over other apps" is granted.
- * Excluded from screenshots via [rect] inside JarvisAccessibilityService.ownOverlayRects.
+ * Updates existing attached TextViews / Drawables IN PLACE instead of removing and
+ * re-adding the WindowManager surface on every streaming token, and coalesces rapid
+ * transcript bursts at ~100 ms intervals so background voice output stays silky smooth.
  */
 internal object DynamicIslandOverlay {
     private const val TAG = "AnshIsland"
     private const val AUTO_HIDE_MS = 5_000L
+    private const val UPDATE_THROTTLE_MS = 100L
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -45,11 +43,27 @@ internal object DynamicIslandOverlay {
     @Volatile private var title = ""
     @Volatile private var body = ""
     @Volatile private var lastRect: Rect? = null
+    @Volatile private var lastRenderMs = 0L
+
+    /** Optional hook invoked when the user taps Stop/Dismiss on the Dynamic Island so active voice stops too. */
+    @Volatile var onStopRequested: (() -> Unit)? = null
 
     private var rootView: View? = null
+    private var addedParams: WindowManager.LayoutParams? = null
+    private var dragOffsetX: Int = 0
+    private var dragOffsetY: Int? = null
+    private var dotView: View? = null
+    private var compactLabelView: TextView? = null
+    private var titleView: TextView? = null
+    private var bodyView: TextView? = null
+    private var dismissBtnView: TextView? = null
+    private var cardBgDrawable: GradientDrawable? = null
+
     private var addedWm: WindowManager? = null
     private var addedWithA11y = false
+    private var addedExpanded = false
     private var appCtx: Context? = null
+    private var renderPending = false
 
     private val autoHideRunnable = Runnable {
         if (!isActive) {
@@ -60,7 +74,21 @@ internal object DynamicIslandOverlay {
         }
     }
 
-    /** Called by PhonePlugin.islandState from the WebView. Thread-safe. */
+    private val throttledRenderRunnable = Runnable {
+        renderPending = false
+        val ctx = appCtx ?: return@Runnable
+        if (!wanted) {
+            removeOverlay()
+            return@Runnable
+        }
+        if (AppFront.inFront) {
+            removeOverlay()
+            return@Runnable
+        }
+        lastRenderMs = SystemClock.uptimeMillis()
+        renderOrUpdateOverlay(ctx)
+    }
+
     fun update(
         context: Context,
         visible: Boolean,
@@ -73,13 +101,12 @@ internal object DynamicIslandOverlay {
         val ctx = context.applicationContext
         val nextWanted = visible || active
         val nextTitle = title.trim().take(200)
-        val nextBody = body.trim().take(400)
-        val unchanged = this.wanted == nextWanted &&
-            this.isActive == active &&
-            this.isExpanded == expanded &&
-            this.status == status &&
-            this.title == nextTitle &&
-            this.body == nextBody
+        val nextBody = body.trim().take(420)
+        val modeChanged = this.wanted != nextWanted ||
+            this.isActive != active ||
+            this.isExpanded != expanded ||
+            this.status != status
+        val unchanged = !modeChanged && this.title == nextTitle && this.body == nextBody
 
         appCtx = ctx
         this.wanted = nextWanted
@@ -96,6 +123,8 @@ internal object DynamicIslandOverlay {
         main.post {
             main.removeCallbacks(autoHideRunnable)
             if (!this.wanted) {
+                main.removeCallbacks(throttledRenderRunnable)
+                renderPending = false
                 removeOverlay()
                 return@post
             }
@@ -103,50 +132,63 @@ internal object DynamicIslandOverlay {
                 main.postDelayed(autoHideRunnable, AUTO_HIDE_MS)
             }
             if (AppFront.inFront) {
-                // Inside ANSH: React DynamicIsland handles the UI (no double island).
+                main.removeCallbacks(throttledRenderRunnable)
+                renderPending = false
                 removeOverlay()
-            } else {
-                renderOverlay(ctx)
+                return@post
+            }
+            val now = SystemClock.uptimeMillis()
+            val elapsed = now - lastRenderMs
+            // Instant update on state/expand toggle or attach; coalesce rapid token chunks.
+            if (modeChanged || rootView == null || elapsed >= UPDATE_THROTTLE_MS) {
+                main.removeCallbacks(throttledRenderRunnable)
+                renderPending = false
+                lastRenderMs = now
+                renderOrUpdateOverlay(ctx)
+            } else if (!renderPending) {
+                renderPending = true
+                main.postDelayed(throttledRenderRunnable, UPDATE_THROTTLE_MS - elapsed)
             }
         }
     }
 
-    /** Called on the main thread when MainActivity pauses or resumes. */
     fun onFrontChanged(context: Context, inFront: Boolean) {
         appCtx = context.applicationContext
         main.post {
             if (inFront) {
+                main.removeCallbacks(throttledRenderRunnable)
+                renderPending = false
                 removeOverlay()
             } else if (wanted) {
-                renderOverlay(context.applicationContext)
+                lastRenderMs = SystemClock.uptimeMillis()
+                renderOrUpdateOverlay(context.applicationContext)
             }
         }
     }
 
-    /** Called when JarvisAccessibilityService unbinds or is destroyed. */
     fun onServiceStopped() {
         main.post {
             if (addedWithA11y) {
                 removeOverlay()
                 val ctx = appCtx
                 if (ctx != null && wanted && !AppFront.inFront) {
-                    renderOverlay(ctx)
+                    renderOrUpdateOverlay(ctx)
                 }
             }
         }
     }
 
-    /** Clean teardown on plugin destroy. */
     fun destroy() {
         main.post {
             main.removeCallbacks(autoHideRunnable)
+            main.removeCallbacks(throttledRenderRunnable)
+            renderPending = false
             wanted = false
             isActive = false
             removeOverlay()
         }
     }
 
-    /** Safe screen rect painted out of Accessibility screenshots. */
     fun rect(): Rect? = lastRect
 
     private fun dp(ctx: Context, v: Int): Int =
@@ -177,16 +219,19 @@ internal object DynamicIslandOverlay {
 
     private fun dismissAll(ctx: Context) {
         main.removeCallbacks(autoHideRunnable)
+        main.removeCallbacks(throttledRenderRunnable)
+        renderPending = false
         wanted = false
         isActive = false
         isExpanded = false
         status = "idle"
         JarvisAccessibilityService.stopTapSeq.incrementAndGet()
         AutonomySupervisorService.cancelActiveTask(ctx)
+        onStopRequested?.invoke()
         removeOverlay()
     }
 
-    private fun renderOverlay(ctx: Context) {
+    private fun renderOrUpdateOverlay(ctx: Context) {
         val a11y = JarvisAccessibilityService.instance
         val useA11y = a11y != null
         val hostCtx: Context = when {
@@ -194,6 +239,13 @@ internal object DynamicIslandOverlay {
             canUseAppOverlay(ctx) -> ctx
             else -> return
         }
+
+        // Fast in-place update path: NEVER remove/re-add the WindowManager surface for text changes!
+        if (rootView != null && addedWithA11y == useA11y && addedExpanded == isExpanded) {
+            updateViewsInPlace(hostCtx)
+            return
+        }
+
         val wm = hostCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
         val windowType = when {
             useA11y -> WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
@@ -201,12 +253,11 @@ internal object DynamicIslandOverlay {
             else -> @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        // Rebuild cleanly so compact <-> expanded swaps reliably across OEM WindowManagers.
         removeOverlay()
 
         val view = if (isExpanded) buildExpandedCard(hostCtx, ctx) else buildCompactPill(hostCtx, ctx)
         val widthPx = if (isExpanded) {
-            (hostCtx.resources.displayMetrics.widthPixels - dp(hostCtx, 24)).coerceAtMost(dp(hostCtx, 390))
+            (hostCtx.resources.displayMetrics.widthPixels - dp(hostCtx, 24)).coerceAtMost(dp(hostCtx, 396))
         } else {
             WindowManager.LayoutParams.WRAP_CONTENT
         }
@@ -220,18 +271,31 @@ internal object DynamicIslandOverlay {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = topInsetPx(hostCtx)
+            x = dragOffsetX
+            y = dragOffsetY ?: topInsetPx(hostCtx)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
+        attachDragBehavior(hostCtx, view, wm, params) {
+            if (!isExpanded) {
+                isExpanded = true
+                renderOrUpdateOverlay(ctx)
+            }
+        }
 
+        view.alpha = 0f
+        view.translationY = -dp(hostCtx, 10).toFloat()
         try {
             wm.addView(view, params)
             rootView = view
             addedWm = wm
+            addedParams = params
             addedWithA11y = useA11y
+            addedExpanded = isExpanded
+            updateViewsInPlace(hostCtx)
+            view.animate().alpha(1f).translationY(0f).setDuration(180L).start()
             view.post {
                 if (rootView === view && view.width > 0 && view.height > 0) {
                     val loc = IntArray(2).also(view::getLocationOnScreen)
@@ -240,10 +304,103 @@ internal object DynamicIslandOverlay {
             }
         } catch (e: Exception) {
             Log.w(TAG, "couldn't show island: ${e.message}")
-            rootView = null
-            addedWm = null
-            addedWithA11y = false
-            lastRect = null
+            removeOverlay()
+        }
+    }
+
+    private fun updateViewsInPlace(ctx: Context) {
+        val amber = Color.parseColor("#F5A623")
+        val white = Color.parseColor("#F2F3F5")
+        val strokeColor = if (isActive) Color.parseColor("#99F5A623") else Color.parseColor("#2A2E38")
+        cardBgDrawable?.setStroke(dp(ctx, 1), strokeColor)
+        (dotView?.background as? GradientDrawable)?.setColor(if (isActive) amber else white)
+
+        if (isExpanded) {
+            val nextTitle = title.ifBlank { "ANSH" }
+            if (titleView?.text?.toString() != nextTitle) {
+                titleView?.text = nextTitle
+            }
+            // Show tail of long streaming text so user always reads the latest spoken words smoothly.
+            val displayBody = formatSmoothBody(body.ifEmpty { shortStatus() })
+            if (bodyView?.text?.toString() != displayBody) {
+                bodyView?.text = displayBody
+            }
+            val btnLabel = if (isActive) "Stop" else "Dismiss"
+            if (dismissBtnView?.text?.toString() != btnLabel) {
+                dismissBtnView?.text = btnLabel
+            }
+        } else {
+            val pillText = if (isActive) "ANSH · ${shortStatus()}" else "ANSH"
+            if (compactLabelView?.text?.toString() != pillText) {
+                compactLabelView?.text = pillText
+            }
+        }
+
+        rootView?.post {
+            val v = rootView ?: return@post
+            if (v.width > 0 && v.height > 0) {
+                val loc = IntArray(2).also(v::getLocationOnScreen)
+                lastRect = Rect(loc[0], loc[1], loc[0] + v.width, loc[1] + v.height)
+            }
+        }
+    }
+
+    private fun formatSmoothBody(raw: String): String {
+        val clean = raw.replace(Regex("\\s+"), " ").trim()
+        if (clean.length <= 165) return clean
+        val tail = clean.takeLast(160)
+        val cut = tail.indexOf(' ')
+        return "…" + if (cut in 1..20) tail.substring(cut + 1) else tail
+    }
+
+    private fun attachDragBehavior(
+        hostCtx: Context,
+        view: View,
+        wm: WindowManager,
+        params: WindowManager.LayoutParams,
+        onTap: () -> Unit,
+    ) {
+        val touchSlop = android.view.ViewConfiguration.get(hostCtx).scaledTouchSlop
+        val dm = hostCtx.resources.displayMetrics
+        val minY = dp(hostCtx, 12)
+        val maxY = (dm.heightPixels - dp(hostCtx, 140)).coerceAtLeast(minY)
+        val maxX = (dm.widthPixels / 2 - dp(hostCtx, 48)).coerceAtLeast(0)
+        var startRawX = 0f
+        var startRawY = 0f
+        var startX = 0
+        var startY = 0
+        var dragging = false
+        view.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    startRawX = event.rawX
+                    startRawY = event.rawY
+                    startX = params.x
+                    startY = params.y
+                    dragging = false
+                    true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - startRawX).toInt()
+                    val dy = (event.rawY - startRawY).toInt()
+                    if (!dragging && (kotlin.math.abs(dx) > touchSlop || kotlin.math.abs(dy) > touchSlop)) {
+                        dragging = true
+                    }
+                    if (dragging) {
+                        params.x = if (isExpanded) 0 else (startX + dx).coerceIn(-maxX, maxX)
+                        params.y = (startY + dy).coerceIn(minY, maxY)
+                        dragOffsetX = params.x
+                        dragOffsetY = params.y
+                        runCatching { wm.updateViewLayout(view, params) }
+                    }
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    if (!dragging) onTap()
+                    true
+                }
+                else -> false
+            }
         }
     }
 
@@ -251,35 +408,39 @@ internal object DynamicIslandOverlay {
         val v = rootView ?: return
         val wm = addedWm
         rootView = null
+        addedParams = null
+        dotView = null
+        compactLabelView = null
+        titleView = null
+        bodyView = null
+        dismissBtnView = null
+        cardBgDrawable = null
         addedWm = null
         addedWithA11y = false
         lastRect = null
         if (wm != null) {
+            runCatching { v.animate().cancel() }
             runCatching { wm.removeView(v) }
         }
     }
 
     private fun buildCompactPill(hostCtx: Context, appContext: Context): View {
         val amber = Color.parseColor("#F5A623")
-        val white = Color.parseColor("#F5F5F7")
+        val white = Color.parseColor("#F2F3F5")
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(hostCtx, 999).toFloat()
+            setColor(Color.parseColor("#F2101114"))
+            setStroke(dp(hostCtx, 1), if (isActive) Color.parseColor("#99F5A623") else Color.parseColor("#2A2E38"))
+        }
+        cardBgDrawable = bg
+
         val row = LinearLayout(hostCtx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(hostCtx, 14), dp(hostCtx, 8), dp(hostCtx, 14), dp(hostCtx, 8))
             elevation = dp(hostCtx, 12).toFloat()
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(hostCtx, 999).toFloat()
-                setColor(Color.parseColor("#F0060608"))
-                setStroke(
-                    dp(hostCtx, 1),
-                    if (isActive) Color.parseColor("#66F5A623") else Color.parseColor("#29FFFFFF"),
-                )
-            }
-            setOnClickListener {
-                isExpanded = true
-                renderOverlay(appContext)
-            }
+            background = bg
         }
         val dot = View(hostCtx).apply {
             layoutParams = LinearLayout.LayoutParams(dp(hostCtx, 7), dp(hostCtx, 7)).apply {
@@ -290,14 +451,18 @@ internal object DynamicIslandOverlay {
                 setColor(if (isActive) amber else white)
             }
         }
+        dotView = dot
+
         val label = TextView(hostCtx).apply {
-            text = if (isActive) "ANSH · ${shortStatus()}" else "ANSH"
             setTextColor(white)
             textSize = 12f
-            letterSpacing = 0.08f
+            letterSpacing = 0.06f
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
+        compactLabelView = label
+
         row.addView(dot)
         row.addView(label)
         return row
@@ -305,25 +470,23 @@ internal object DynamicIslandOverlay {
 
     private fun buildExpandedCard(hostCtx: Context, appContext: Context): View {
         val amber = Color.parseColor("#F5A623")
-        val white = Color.parseColor("#F5F5F7")
-        val muted = Color.parseColor("#99FFFFFF")
+        val white = Color.parseColor("#F2F3F5")
+        val muted = Color.parseColor("#A8ADB8")
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(hostCtx, 26).toFloat()
+            setColor(Color.parseColor("#F514161B"))
+            setStroke(dp(hostCtx, 1), if (isActive) Color.parseColor("#99F5A623") else Color.parseColor("#2A2E38"))
+        }
+        cardBgDrawable = bg
 
         val card = LinearLayout(hostCtx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(hostCtx, 16), dp(hostCtx, 13), dp(hostCtx, 16), dp(hostCtx, 14))
             elevation = dp(hostCtx, 16).toFloat()
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(hostCtx, 26).toFloat()
-                setColor(Color.parseColor("#F514161B"))
-                setStroke(
-                    dp(hostCtx, 1),
-                    if (isActive) Color.parseColor("#66F5A623") else Color.parseColor("#2A2E38"),
-                )
-            }
+            background = bg
         }
 
-        // Header row
         val hdr = LinearLayout(hostCtx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -341,9 +504,11 @@ internal object DynamicIslandOverlay {
                 setColor(if (isActive) amber else white)
             }
         }
+        dotView = dot
+
         val brand = TextView(hostCtx).apply {
             text = "ANSH"
-            setTextColor(white)
+            setTextColor(amber)
             textSize = 11.5f
             letterSpacing = 0.14f
             typeface = Typeface.DEFAULT_BOLD
@@ -361,7 +526,7 @@ internal object DynamicIslandOverlay {
             }
             setOnClickListener {
                 isExpanded = false
-                renderOverlay(appContext)
+                renderOrUpdateOverlay(appContext)
             }
         }
         hdr.addView(dot)
@@ -369,37 +534,33 @@ internal object DynamicIslandOverlay {
         hdr.addView(collapse)
         card.addView(hdr)
 
-        if (title.isNotEmpty()) {
-            card.addView(
-                TextView(hostCtx).apply {
-                    text = title
-                    setTextColor(muted)
-                    textSize = 12.5f
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                    ).apply { bottomMargin = dp(hostCtx, 4) }
-                },
-            )
+        val tView = TextView(hostCtx).apply {
+            setTextColor(muted)
+            textSize = 12f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(hostCtx, 4) }
         }
+        titleView = tView
+        card.addView(tView)
 
-        card.addView(
-            TextView(hostCtx).apply {
-                text = body.ifEmpty { shortStatus() }
-                setTextColor(white)
-                textSize = 14f
-                maxLines = 3
-                ellipsize = TextUtils.TruncateAt.END
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { bottomMargin = dp(hostCtx, 12) }
-            },
-        )
+        val bView = TextView(hostCtx).apply {
+            setTextColor(white)
+            textSize = 14f
+            minLines = 2
+            maxLines = 3
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(hostCtx, 12) }
+        }
+        bodyView = bView
+        card.addView(bView)
 
-        // Action row
         val actions = LinearLayout(hostCtx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -409,7 +570,6 @@ internal object DynamicIslandOverlay {
             )
         }
         val dismissBtn = TextView(hostCtx).apply {
-            text = if (isActive) "Stop" else "Dismiss"
             setTextColor(Color.parseColor("#FF9494"))
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
@@ -423,12 +583,14 @@ internal object DynamicIslandOverlay {
             }
             setOnClickListener { dismissAll(appContext) }
         }
+        dismissBtnView = dismissBtn
+
         val spacer = View(hostCtx).apply {
             layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
         }
         val openBtn = TextView(hostCtx).apply {
             text = "Open ANSH"
-            setTextColor(Color.parseColor("#08080A"))
+            setTextColor(Color.parseColor("#101114"))
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
@@ -452,15 +614,11 @@ internal object DynamicIslandOverlay {
     }
 
     private fun shortStatus(): String = when (status) {
-        "connecting" -> "Connecting…"
-        "reconnecting" -> "Reconnecting…"
-        "interrupted" -> "Listening…"
-        "fallback" -> "Fallback voice"
+        "connecting", "reconnecting", "interrupted", "listening" -> "Listening…"
         "error" -> "Voice error"
-        "listening" -> "Listening…"
         "thinking", "processing" -> "Thinking…"
         "working" -> "Working…"
         "speaking" -> "Speaking…"
-        else -> "Done."
+        else -> "Ready"
     }
 }

@@ -19,6 +19,7 @@ import androidx.lifecycle.viewModelScope
 import com.ansh.ai.BuildConfig
 import com.ansh.ai.data.auth.AuthRepository
 import com.ansh.ai.data.auth.AuthUiState
+import com.ansh.ai.data.models.ActiveNotificationItem
 import com.ansh.ai.data.models.AnshTask
 import com.ansh.ai.data.models.AnshThemeMode
 import com.ansh.ai.data.models.AnshUiState
@@ -27,6 +28,7 @@ import com.ansh.ai.data.models.CameraAnalysisState
 import com.ansh.ai.data.models.CastDeviceItem
 import com.ansh.ai.data.models.ChatMessage
 import com.ansh.ai.data.models.ClipboardClip
+import com.ansh.ai.data.models.ContactCandidate
 import com.ansh.ai.data.models.DeepResearchState
 import com.ansh.ai.data.models.DocIntelligenceState
 import com.ansh.ai.data.models.FileAssistantState
@@ -34,6 +36,7 @@ import com.ansh.ai.data.models.GeminiVoice
 import com.ansh.ai.data.models.MemoryEntry
 import com.ansh.ai.data.models.MessageRole
 import com.ansh.ai.data.models.NotificationDigestItem
+import com.ansh.ai.data.models.NowPlayingState
 import com.ansh.ai.data.models.PendingToolConfirmation
 import com.ansh.ai.data.models.ScreenShareState
 import com.ansh.ai.data.models.SpeechLanguage
@@ -64,6 +67,7 @@ import com.ansh.ai.platform.security.BiometricHelper
 import com.ansh.ai.platform.tools.AnshToolRegistry
 import com.ansh.ai.platform.tools.LocalToolRouter
 import com.ansh.ai.platform.vision.VisionAnalyzer
+import com.ansh.ai.platform.voice.AnshVoiceHub
 import com.ansh.ai.platform.wake.AnshWakeWordService
 import com.jarvis.phone.AnshNativeFacade
 import java.io.ByteArrayOutputStream
@@ -72,6 +76,8 @@ import java.lang.ref.WeakReference
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -112,88 +118,44 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
 
     fun attachActivity(activity: Activity) {
         activityRef = WeakReference(activity)
+        AnshVoiceHub.attachActivity(activity)
     }
 
-    private val voiceEngine = VoiceEngine(
-        context = appCtx,
-        geminiKeyProvider = { secretRepo.readForRequest("geminiKey") },
-        geminiVoiceProvider = { _uiState.value.geminiVoice },
-        whisperModeProvider = { _uiState.value.whisperMode },
-        systemPromptProvider = {
-            val s = _uiState.value
-            val memories = s.memories.takeLast(12)
-            val memText = if (memories.isEmpty()) "" else {
-                "\nUser memory:\n" + memories.joinToString("\n") { "- [${it.category}] ${it.content}" }
-            }
-            val whisperNote = if (s.whisperMode) " Whisper Mode is ON: speak very softly and briefly." else ""
-            "You are ANSH, a smart personal AI voice assistant built for ${s.userName} by Anshu Dubey. " +
-                "${s.voiceStyle.instruction} ${s.voiceSpeed.instruction}$whisperNote " +
-                "You can control this Android phone via the declared functions (flashlight, apps, volume, media, timer, alarm, wifi/bluetooth settings, dnd, ringer, brightness, web_search). " +
-                "Whenever the user asks for a phone action or live web lookup, call the matching tool immediately and briefly confirm the result in voice.$memText"
-        },
-        onTurnTranscript = { userText, assistantText ->
-            val now = System.currentTimeMillis()
-            val added = buildList {
-                if (userText.isNotBlank()) {
-                    add(
-                        ChatMessage(
-                            id = UUID.randomUUID().toString(),
-                            role = MessageRole.USER,
-                            content = userText,
-                            timestampMs = now,
-                            providerLabel = "Gemini Live",
-                        ),
-                    )
-                }
-                if (assistantText.isNotBlank()) {
-                    add(
-                        ChatMessage(
-                            id = UUID.randomUUID().toString(),
-                            role = MessageRole.ASSISTANT,
-                            content = assistantText,
-                            timestampMs = now + 1L,
-                            providerLabel = "Gemini Live · ${_uiState.value.geminiVoice.voiceName}",
-                        ),
-                    )
-                }
-            }
-            if (added.isNotEmpty()) {
-                val merged = _uiState.value.messages + added
-                _uiState.update { it.copy(messages = merged) }
-                viewModelScope.launch(Dispatchers.IO) { prefs.saveMessages(merged) }
-            }
-        },
-        onToolCall = { toolId, value, query, hour, minute ->
-            val def = AnshToolRegistry.catalog.firstOrNull { it.id == toolId }
-            val res = AnshToolRegistry.execute(
-                activity = activityRef?.get(),
-                context = appCtx,
-                toolId = toolId,
-                value = value,
-                query = query,
-                hour = hour,
-                minute = minute,
-            )
-            val record = ToolActionRecord(
-                id = UUID.randomUUID().toString(),
-                toolId = toolId,
-                summary = res.summary,
-                ok = res.ok,
-                risk = def?.risk ?: ToolRisk.LOW,
-                timestampMs = System.currentTimeMillis(),
-            )
-            _uiState.update { it.copy(toolHistory = (listOf(record) + it.toolHistory).take(40)) }
-            res.ok to res.summary
-        },
-    )
+    private val voiceEngine = AnshVoiceHub.getOrCreate(appCtx)
     val voiceState: StateFlow<VoiceSnapshot> = voiceEngine.snapshot
 
     private var cachedDeviceSections: List<com.ansh.ai.data.models.DeviceInfoSection>? = null
+    private var updatePollJob: Job? = null
+    @Volatile private var autoInstallWhenReady: Boolean = false
+    @Volatile private var startupUpdateCheckDone: Boolean = false
 
     init {
         AnshNotificationManager.initialize(appCtx)
         loadInitialState()
         viewModelScope.launch { authRepo.restoreSession() }
+        // Keep Chat & tool history synced with shared AnshVoiceHub (Assist overlay + background voice).
+        viewModelScope.launch {
+            AnshVoiceHub.turns.collect { (uMsg, aMsg) ->
+                val added = listOfNotNull(uMsg, aMsg)
+                if (added.isNotEmpty()) {
+                    _uiState.update { it.copy(messages = it.messages + added) }
+                }
+            }
+        }
+        viewModelScope.launch {
+            AnshVoiceHub.toolEvents.collect { ev ->
+                val def = AnshToolRegistry.catalog.firstOrNull { it.id == ev.toolId }
+                val record = ToolActionRecord(
+                    id = UUID.randomUUID().toString(),
+                    toolId = ev.toolId,
+                    summary = ev.summary,
+                    ok = ev.ok,
+                    risk = def?.risk ?: ToolRisk.LOW,
+                    timestampMs = System.currentTimeMillis(),
+                )
+                _uiState.update { it.copy(toolHistory = (listOf(record) + it.toolHistory).take(40)) }
+            }
+        }
         // Keep wake-word toggle immediately synced with live service state.
         viewModelScope.launch {
             AnshWakeWordService.running.collect { isRunning ->
@@ -219,57 +181,16 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
         }
-        // Only push Dynamic Island updates when meaningful fields change (avoids 13 Hz rmsDb spam).
-        viewModelScope.launch {
-            var wasActive = false
-            voiceEngine.snapshot
-                .map { snap ->
-                    arrayOf(
-                        snap.state.name,
-                        snap.partialTranscript,
-                        snap.lastSpokenReply,
-                        _uiState.value.dynamicIslandPreview.toString(),
-                    ).joinToString("\u0000") to snap
-                }
-                .distinctUntilChanged { a, b -> a.first == b.first }
-                .collect { (_, snap) ->
-                    val active = snap.state == VoiceState.LISTENING ||
-                        snap.state == VoiceState.TRANSCRIBING ||
-                        snap.state == VoiceState.THINKING ||
-                        snap.state == VoiceState.GENERATING_AUDIO ||
-                        snap.state == VoiceState.SPEAKING
-                    val preview = _uiState.value.dynamicIslandPreview
-                    if (active || preview) {
-                        AnshNativeFacade.updateDynamicIsland(
-                            context = appCtx,
-                            visible = true,
-                            active = active,
-                            expanded = snap.state == VoiceState.SPEAKING || snap.partialTranscript.isNotBlank() || preview,
-                            status = snap.state.name.lowercase(),
-                            title = "ANSH · ${snap.state.label}",
-                            body = when (snap.state) {
-                                VoiceState.LISTENING -> snap.partialTranscript.ifBlank { "Listening..." }
-                                VoiceState.TRANSCRIBING -> "Transcribing..."
-                                VoiceState.THINKING -> "Listening..."
-                                VoiceState.GENERATING_AUDIO -> "Preparing voice..."
-                                VoiceState.SPEAKING -> snap.lastSpokenReply
-                                else -> "Dynamic Island active"
-                            },
-                        )
-                    } else if (wasActive) {
-                        val hasReply = snap.lastSpokenReply.isNotBlank()
-                        AnshNativeFacade.updateDynamicIsland(
-                            context = appCtx,
-                            visible = hasReply,
-                            active = false,
-                            expanded = hasReply,
-                            status = "idle",
-                            title = "ANSH",
-                            body = snap.lastSpokenReply,
-                        )
-                    }
-                    wasActive = active
-                }
+        // Dynamic Island live-voice updates are owned solely by AnshVoiceHub (no duplicate writers).
+        // Auto-check signed updates once on cold launch (respects AppUpdates cache & rate limits).
+        viewModelScope.launch(Dispatchers.IO) {
+            delay(2_000L)
+            if (!startupUpdateCheckDone) {
+                startupUpdateCheckDone = true
+                val snap = statusRepo.checkForUpdates(activityRef?.get(), force = false)
+                _uiState.update { it.copy(update = snap) }
+                if (snap.phase == "downloading") startUpdatePolling(activityRef?.get())
+            }
         }
     }
 
@@ -313,6 +234,8 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
             val deviceSections = cachedDeviceSections ?: DeviceInfoProvider.collectAll(appCtx).also {
                 cachedDeviceSections = it
             }
+            val nowPlaying = parseNowPlaying()
+            val activeNotifs = parseActiveNotifications()
             _workspaceState.update {
                 it.copy(
                     tasks = tasks,
@@ -342,6 +265,8 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
                     batteryPercent = battery,
                     isCharging = charging,
                     deviceSections = deviceSections,
+                    nowPlaying = nowPlaying,
+                    activeNotifications = activeNotifs,
                 )
             }
         }
@@ -358,6 +283,8 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
             val rustOk = RustBridge.isAvailable()
             val rustMicros = RustBridge.lastCallMicros()
             val deviceSections = DeviceInfoProvider.collectAll(appCtx)
+            val nowPlaying = parseNowPlaying()
+            val activeNotifs = parseActiveNotifications()
             _uiState.update {
                 it.copy(
                     permissions = permissions,
@@ -370,6 +297,8 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
                     batteryPercent = battery,
                     isCharging = charging,
                     deviceSections = deviceSections,
+                    nowPlaying = nowPlaying,
+                    activeNotifications = activeNotifs,
                 )
             }
         }
@@ -501,32 +430,57 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
             val matched = LocalToolRouter.match(cleaned)
             val reply = if (matched != null) {
                 val def = AnshToolRegistry.catalog.firstOrNull { it.id == matched.toolId }
-                val res = AnshToolRegistry.execute(
-                    activity = activityRef?.get(),
-                    context = appCtx,
-                    toolId = matched.toolId,
-                    value = matched.value,
-                    query = matched.query,
-                    hour = matched.hour,
-                    minute = matched.minute,
-                )
-                val record = ToolActionRecord(
-                    id = UUID.randomUUID().toString(),
-                    toolId = matched.toolId,
-                    summary = res.summary,
-                    ok = res.ok,
-                    risk = def?.risk ?: ToolRisk.LOW,
-                    timestampMs = System.currentTimeMillis(),
-                )
-                _uiState.update { it.copy(toolHistory = (listOf(record) + it.toolHistory).take(40)) }
-                ChatMessage(
-                    id = UUID.randomUUID().toString(),
-                    role = MessageRole.ASSISTANT,
-                    content = res.summary,
-                    timestampMs = System.currentTimeMillis(),
-                    providerLabel = "Phone Tool",
-                    isError = !res.ok,
-                )
+                if (def != null && def.risk == ToolRisk.HIGH) {
+                    _uiState.update {
+                        it.copy(
+                            pendingConfirmation = PendingToolConfirmation(
+                                toolId = def.id,
+                                title = def.title,
+                                description = def.description,
+                                risk = def.risk,
+                                requiresBiometric = _uiState.value.biometricLockEnabled,
+                                value = matched.value,
+                                query = matched.query,
+                                app = matched.app,
+                            ),
+                        )
+                    }
+                    ChatMessage(
+                        id = UUID.randomUUID().toString(),
+                        role = MessageRole.ASSISTANT,
+                        content = "Confirm '${def.title}' before I run it.",
+                        timestampMs = System.currentTimeMillis(),
+                        providerLabel = "Safety Gate",
+                    )
+                } else {
+                    val res = AnshToolRegistry.execute(
+                        activity = activityRef?.get(),
+                        context = appCtx,
+                        toolId = matched.toolId,
+                        value = matched.value,
+                        query = matched.query,
+                        app = matched.app,
+                        hour = matched.hour,
+                        minute = matched.minute,
+                    )
+                    val record = ToolActionRecord(
+                        id = UUID.randomUUID().toString(),
+                        toolId = matched.toolId,
+                        summary = res.summary,
+                        ok = res.ok,
+                        risk = def?.risk ?: ToolRisk.LOW,
+                        timestampMs = System.currentTimeMillis(),
+                    )
+                    _uiState.update { it.copy(toolHistory = (listOf(record) + it.toolHistory).take(40)) }
+                    ChatMessage(
+                        id = UUID.randomUUID().toString(),
+                        role = MessageRole.ASSISTANT,
+                        content = res.summary,
+                        timestampMs = System.currentTimeMillis(),
+                        providerLabel = "Phone Tool",
+                        isError = !res.ok,
+                    )
+                }
             } else {
                 chatRepo.sendMessage(
                     userText = cleaned,
@@ -665,13 +619,13 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun analyzeCameraBitmap(bitmap: Bitmap, question: String) {
+    fun analyzeCameraBitmap(bitmap: Bitmap, question: String, speakAnswer: Boolean = true) {
         _uiState.update { it.copy(cameraAnalysis = CameraAnalysisState(isAnalyzing = true)) }
         viewModelScope.launch {
             val key = secretRepo.readForRequest("geminiKey")
             val result = VisionAnalyzer.analyzeImage(
                 bitmap = bitmap,
-                question = question,
+                question = "Look at this camera frame and respond warmly and naturally like Gemini (e.g. 'Haan, mujhe camera me ... dikh raha hai'). Question: $question",
                 geminiApiKey = key,
                 languageHint = _uiState.value.speechLanguage.label,
             )
@@ -684,6 +638,12 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
                         lastAnswer = result.explanation,
                         error = result.error,
                     ),
+                )
+            }
+            if (speakAnswer && result.error == null && !key.isNullOrBlank() && result.explanation.isNotBlank()) {
+                voiceEngine.speakViaLive(
+                    "Read this natural camera answer aloud warmly without adding extra commentary: ${result.explanation.take(700)}",
+                    _uiState.value.speechLanguage,
                 )
             }
         }
@@ -916,46 +876,220 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
     fun checkUpdates(activity: Activity?) {
         viewModelScope.launch {
             _events.tryEmit("Checking for signed updates...")
-            val snap = statusRepo.checkForUpdates(activity)
+            val snap = statusRepo.checkForUpdates(activity, force = true)
             _uiState.update { it.copy(update = snap) }
+            if (snap.phase == "downloading") startUpdatePolling(activity)
             val msg = when {
                 !snap.error.isNullOrBlank() -> snap.error
-                !snap.latestVersion.isNullOrBlank() && snap.phase != "up-to-date" -> "Update ${snap.latestVersion} found (${snap.phase})."
+                !snap.latestVersion.isNullOrBlank() && snap.phase != "up-to-date" -> "Update ${snap.latestVersion} available."
                 else -> "You are up to date."
             }
             _events.tryEmit(msg)
         }
     }
 
+    fun startUpdateDownloadAndInstall(activity: Activity?) {
+        val releaseId = _uiState.value.update.releaseId ?: return
+        autoInstallWhenReady = true
+        viewModelScope.launch {
+            val snap = statusRepo.downloadUpdate(activity, releaseId)
+            _uiState.update { it.copy(update = snap) }
+            when {
+                !snap.error.isNullOrBlank() -> {
+                    autoInstallWhenReady = false
+                    _events.tryEmit(snap.error)
+                }
+                snap.phase == "ready" && activity != null -> {
+                    autoInstallWhenReady = false
+                    installUpdate(activity)
+                }
+                snap.phase == "downloading" -> startUpdatePolling(activity)
+            }
+        }
+    }
+
+    private fun startUpdatePolling(activity: Activity?) {
+        updatePollJob?.cancel()
+        updatePollJob = viewModelScope.launch(Dispatchers.IO) {
+            while (true) {
+                val snap = statusRepo.readUpdateSnapshot(activity ?: activityRef?.get())
+                _uiState.update { it.copy(update = snap) }
+                if (snap.phase == "ready") {
+                    val targetActivity = activityRef?.get() ?: activity
+                    if (autoInstallWhenReady && targetActivity != null) {
+                        autoInstallWhenReady = false
+                        installUpdate(targetActivity)
+                    }
+                    break
+                }
+                if (snap.phase != "downloading") {
+                    if (!snap.error.isNullOrBlank()) autoInstallWhenReady = false
+                    break
+                }
+                delay(900L)
+            }
+        }
+    }
+
     fun installUpdate(activity: Activity) {
         val releaseId = _uiState.value.update.releaseId ?: return
-        val snap = statusRepo.installUpdate(activity, releaseId)
-        _uiState.update { it.copy(update = snap) }
-        snap.error?.let { _events.tryEmit(it) }
+        viewModelScope.launch {
+            val snap = statusRepo.installUpdate(activity, releaseId)
+            _uiState.update { it.copy(update = snap) }
+            snap.error?.let { _events.tryEmit(it) }
+        }
     }
 
     fun toggleDynamicIslandPreview(enabled: Boolean) {
         _uiState.update { it.copy(dynamicIslandPreview = enabled) }
-        AnshNativeFacade.updateDynamicIsland(
-            context = appCtx,
-            visible = enabled,
-            active = enabled,
-            expanded = enabled,
-            status = if (enabled) "listening" else "idle",
-            title = "ANSH",
-            body = if (enabled) "Cross-app Dynamic Island active" else "",
-        )
+        AnshVoiceHub.setIslandPreviewEnabled(appCtx, enabled)
     }
 
     fun emergencyStop() {
-        voiceEngine.stopSession()
+        AnshVoiceHub.setIslandPreviewEnabled(appCtx, false)
+        voiceEngine.stopSession(resumeWakeWord = false)
         ScreenShareService.stop(appCtx)
         AnshWakeWordService.stop(appCtx)
         AnshNativeFacade.stopWakeWord(appCtx)
         AnshNativeFacade.triggerEmergencyStop()
-        AnshNativeFacade.updateDynamicIsland(appCtx, false, false, false, "idle", "", "")
         _uiState.update { it.copy(dynamicIslandPreview = false, pendingConfirmation = null) }
         _events.tryEmit("Emergency STOP signaled.")
+    }
+
+    fun refreshMediaAndNotifications() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val np = parseNowPlaying()
+            val notifs = parseActiveNotifications()
+            _uiState.update { it.copy(nowPlaying = np, activeNotifications = notifs) }
+        }
+    }
+
+    private fun parseNowPlaying(): NowPlayingState {
+        val raw = runCatching { AnshNativeFacade.getNowPlayingJson(appCtx) }.getOrNull() ?: return NowPlayingState()
+        val obj = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return NowPlayingState()
+        val ok = obj.optBoolean("ok", false)
+        return NowPlayingState(
+            ok = ok,
+            pkg = obj.optString("package"),
+            title = obj.optString("title"),
+            artist = obj.optString("artist"),
+            playing = obj.optBoolean("playing", false),
+            positionMs = obj.optLong("position", 0L),
+            message = if (ok) "" else obj.optString("summary"),
+        )
+    }
+
+    private fun parseActiveNotifications(): List<ActiveNotificationItem> {
+        if (!AnshNativeFacade.isNotificationAccessEnabled(appCtx)) return emptyList()
+        val raw = runCatching { AnshNativeFacade.getActiveNotificationsJson() }.getOrNull() ?: return emptyList()
+        val arr = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val key = obj.optString("key")
+                if (key.isBlank()) continue
+                add(
+                    ActiveNotificationItem(
+                        key = key,
+                        pkg = obj.optString("pkg"),
+                        app = obj.optString("app"),
+                        title = obj.optString("title"),
+                        text = obj.optString("text"),
+                        postTime = obj.optLong("postTime", 0L),
+                        canReply = obj.optBoolean("canReply", false),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun replyToNotification(key: String, text: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val raw = AnshNativeFacade.replyToNotificationByKeyJson(key, text)
+            val obj = runCatching { org.json.JSONObject(raw) }.getOrNull()
+            _events.tryEmit(obj?.optString("summary").orEmpty().ifBlank { "Reply finished." })
+            refreshMediaAndNotifications()
+        }
+    }
+
+    fun actOnNotification(key: String, action: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val raw = AnshNativeFacade.actOnNotificationJson(key, action)
+            val obj = runCatching { org.json.JSONObject(raw) }.getOrNull()
+            _events.tryEmit(obj?.optString("summary").orEmpty().ifBlank { "Done." })
+            refreshMediaAndNotifications()
+        }
+    }
+
+    fun clearContactCandidates() {
+        _uiState.update { it.copy(contactCandidates = emptyList(), contactLookupMessage = "") }
+    }
+
+    fun resolveContact(activity: Activity?, query: String, app: String) {
+        if (activity == null) {
+            _events.tryEmit("Open ANSH to look up contacts.")
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val raw = AnshNativeFacade.resolveContactJson(activity, query, app)
+            val obj = runCatching { org.json.JSONObject(raw) }.getOrNull()
+            if (obj == null) {
+                _uiState.update { it.copy(contactCandidates = emptyList(), contactLookupMessage = "Lookup failed.") }
+                return@launch
+            }
+            if (obj.optBoolean("ok", false)) {
+                val cand = ContactCandidate(
+                    name = obj.optString("name"),
+                    number = obj.optString("number"),
+                    route = obj.optString("route"),
+                    app = obj.optString("app", app),
+                )
+                _uiState.update {
+                    it.copy(
+                        contactCandidates = listOf(cand),
+                        contactLookupMessage = "Found ${cand.name}. Tap Draft or Call to preview.",
+                    )
+                }
+            } else {
+                val summary = obj.optString("summary").ifBlank { "No matching contact found." }
+                _uiState.update { it.copy(contactCandidates = emptyList(), contactLookupMessage = summary) }
+                _events.tryEmit(summary)
+            }
+        }
+    }
+
+    fun sendApprovedComm(activity: Activity?, action: String, candidate: ContactCandidate, text: String) {
+        if (activity == null) {
+            _events.tryEmit("Open ANSH to complete this action.")
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val raw = AnshNativeFacade.sendApprovedCommJson(
+                activity = activity,
+                action = action,
+                name = candidate.name,
+                number = candidate.number,
+                route = candidate.route,
+                app = candidate.app,
+                text = text,
+                video = false,
+            )
+            val obj = runCatching { org.json.JSONObject(raw) }.getOrNull()
+            val summary = obj?.optString("summary").orEmpty().ifBlank { "Action completed." }
+            _events.tryEmit(summary)
+        }
+    }
+
+    fun openAssistOverlay(activity: Activity?) {
+        val ctx = activity ?: appCtx
+        AnshNativeFacade.markInternalAssistLaunch()
+        val intent = Intent(ctx, com.ansh.ai.assist.AnshAssistActivity::class.java).apply {
+            if (activity == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { ctx.startActivity(intent) }.onFailure {
+            AnshNativeFacade.consumeInternalAssistLaunch()
+            _events.tryEmit("Could not open assistant overlay.")
+        }
     }
 
     fun toggleWakeWord(enable: Boolean) {
@@ -964,9 +1098,11 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
                 _events.tryEmit("Allow Mic permission first to enable wake word.")
                 return
             }
+            prefs.wakeWordEnabled = true
             AnshWakeWordService.start(appCtx)
             _events.tryEmit("Listening for: Ansh, Hey Ansh, Listen, Suno, AI")
         } else {
+            prefs.wakeWordEnabled = false
             AnshWakeWordService.stop(appCtx)
             AnshNativeFacade.stopWakeWord(appCtx)
             _events.tryEmit("Wake-word listener stopped.")
@@ -982,6 +1118,29 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
     fun openOverlaySettings() = AnshNativeFacade.openOverlaySettings(appCtx)
     fun openNotificationListenerSettings() = AnshNativeFacade.openNotificationListenerSettings(appCtx)
     fun openAppDetailsSettings() = AnshNativeFacade.openAppDetailsSettings(appCtx)
+
+    fun openDefaultAssistantSettings() {
+        val intent = Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val ok = runCatching { appCtx.startActivity(intent); true }.getOrDefault(false)
+        if (!ok) {
+            runCatching {
+                appCtx.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+    }
+
+    fun openBatteryOptimizationSettings() {
+        val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = Uri.parse("package:${appCtx.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val ok = runCatching { appCtx.startActivity(direct); true }.getOrDefault(false)
+        if (!ok) {
+            runCatching {
+                appCtx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+    }
 
     // ── Workspace & Productivity Modules ──
 
@@ -1688,6 +1847,6 @@ ${clean.take(4000)}
 
     override fun onCleared() {
         super.onCleared()
-        voiceEngine.release()
+        // Shared AnshVoiceHub stays alive across Activity recreation & background voice.
     }
 }

@@ -123,11 +123,6 @@
                 <!-- AndroidTV support -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
-            <!-- Lets the user pick ANSH as the digital assistant app. -->
-            <intent-filter>
-                <action android:name="android.intent.action.ASSIST" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
             <!-- Share -> ANSH: shared text/links go straight into native Chat. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -139,10 +134,31 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- Gemini-style bottom-edge Assist overlay triggered by long-pressing Home button. -->
+        <activity
+            android:name=".assist.AnshAssistActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.Ansh.AssistOverlay"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|fontScale|fontWeightAdjustment">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- Native notification actions (RemoteInput inline reply, Done, Dismiss, Cancel). -->
         <receiver
             android:name=".notifications.NotificationActions"
             android:exported="false" />
+
+        <!-- Compliant microphone foreground service keeping Gemini Live alive in background. -->
+        <service
+            android:name=".platform.voice.AnshVoiceForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- Explicit user-consented MediaProjection screen sharing service (Android 14+ compliant). -->
         <service

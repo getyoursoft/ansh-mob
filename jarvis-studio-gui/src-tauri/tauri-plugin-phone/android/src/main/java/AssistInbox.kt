@@ -37,6 +37,20 @@ object AssistInbox {
     var shown = false
 
     private var wakeAt = 0L
+    @Volatile private var internalTileLaunchAt = 0L
+
+    /** Process-local one-shot token so TalkTile / ANSH UI can launch AnshAssistActivity
+     *  without allowing third-party apps to spoof ACTION_ASSIST and open the microphone. */
+    fun markInternalTileLaunch() {
+        internalTileLaunchAt = SystemClock.elapsedRealtime()
+    }
+
+    /** Consumes the one-shot internal launch token if fresh (within 8 seconds). */
+    fun consumeInternalTileLaunch(): Boolean {
+        val at = internalTileLaunchAt
+        internalTileLaunchAt = 0L
+        return at != 0L && (SystemClock.elapsedRealtime() - at) in 0L..8_000L
+    }
 
     /** JARVIS is showing as a sheet over another app, not as the full app. */
     @Volatile

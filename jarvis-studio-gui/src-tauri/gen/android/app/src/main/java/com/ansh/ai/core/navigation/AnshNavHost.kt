@@ -14,8 +14,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -29,6 +32,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.fragment.app.FragmentActivity
@@ -346,6 +351,15 @@ fun AnshNavHost(
                         onOpenAccessibility = viewModel::openAccessibilitySettings,
                         onOpenOverlay = viewModel::openOverlaySettings,
                         onOpenNotificationListener = viewModel::openNotificationListenerSettings,
+                        onOpenDefaultAssistant = viewModel::openDefaultAssistantSettings,
+                        onTryAssistOverlay = { viewModel.openAssistOverlay(activity) },
+                        onOpenBatterySettings = viewModel::openBatteryOptimizationSettings,
+                        onRefreshMediaAndAlerts = viewModel::refreshMediaAndNotifications,
+                        onActNotification = viewModel::actOnNotification,
+                        onReplyNotification = viewModel::replyToNotification,
+                        onResolveContact = { q, app -> viewModel.resolveContact(activity, q, app) },
+                        onSendApprovedComm = { action, cand, text -> viewModel.sendApprovedComm(activity, action, cand, text) },
+                        onClearContactCandidates = viewModel::clearContactCandidates,
                         onOpenDevices = { navigateTo(AnshDestination.Devices) },
                     )
                 }
@@ -455,6 +469,106 @@ fun AnshNavHost(
             }
             }
         }
+    }
+
+    // Direct in-app update popup (no "Later" option — downloads in background & installs directly).
+    val upd = uiState.update
+    val showUpdateDialog = !upd.latestVersion.isNullOrBlank() &&
+        !upd.releaseId.isNullOrBlank() &&
+        !upd.legacy &&
+        !upd.incompatible &&
+        upd.phase in setOf("available", "downloading", "ready", "awaiting_permission", "installing", "awaiting_confirmation")
+    if (showUpdateDialog) {
+        val isDownloading = upd.phase == "downloading"
+        val isInstalling = upd.phase == "installing" || upd.phase == "awaiting_confirmation"
+        val isReady = upd.phase == "ready"
+        val needsPerm = upd.phase == "awaiting_permission"
+        val progress = if (upd.totalBytes > 0L) (upd.downloadedBytes.toFloat() / upd.totalBytes.toFloat()).coerceIn(0f, 1f) else -1f
+        AlertDialog(
+            onDismissRequest = { /* Mandatory update popup — no Later button */ },
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            shape = MaterialTheme.shapes.extraLarge,
+            title = {
+                Text(
+                    text = when {
+                        isDownloading -> "Downloading ANSH ${upd.latestVersion}"
+                        isInstalling -> "Installing ANSH ${upd.latestVersion}"
+                        isReady -> "Ready to install ${upd.latestVersion}"
+                        needsPerm -> "Allow install for ${upd.latestVersion}"
+                        else -> "Update available: ANSH ${upd.latestVersion}"
+                    },
+                )
+            },
+            text = {
+                androidx.compose.foundation.layout.Column(
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                ) {
+                    if (upd.notes.isNotEmpty() && !isDownloading) {
+                        upd.notes.take(5).forEach { note ->
+                            Text("• $note", style = MaterialTheme.typography.bodySmall)
+                        }
+                    } else if (!isDownloading && !needsPerm) {
+                        Text(
+                            text = "Verified signed update ready to download in background and install directly.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    if (needsPerm) {
+                        Text(
+                            text = "Turn on 'Allow from this source' in Android Settings, then return and tap Install Now.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    if (isDownloading) {
+                        if (progress >= 0f) {
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            val doneMb = upd.downloadedBytes / (1024f * 1024f)
+                            val totalMb = upd.totalBytes / (1024f * 1024f)
+                            val pct = (progress * 100f).toInt()
+                            Text(
+                                text = String.format(java.util.Locale.US, "%.1f / %.1f MB (%d%%) — downloading in background…", doneMb, totalMb, pct),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Text(
+                                text = "Starting background download…",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                    if (isInstalling) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(
+                            text = "Confirm the Android installer prompt to finish updating.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    upd.error?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                when {
+                    isDownloading -> Button(enabled = false, onClick = {}) { Text("Downloading…") }
+                    isInstalling -> Button(enabled = false, onClick = {}) { Text("Installing…") }
+                    isReady || needsPerm -> Button(
+                        onClick = { activity?.let { viewModel.installUpdate(it) } },
+                    ) { Text("Install Now") }
+                    else -> Button(
+                        onClick = { viewModel.startUpdateDownloadAndInstall(activity) },
+                    ) { Text(if (upd.error != null) "Retry Download" else "Download & Install") }
+                }
+            },
+        )
     }
 
     // Permission-aware confirmation dialog for Medium / High risk device actions

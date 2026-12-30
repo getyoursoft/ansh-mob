@@ -54,6 +54,8 @@ class VoiceSessionManager(
     private val systemPromptProvider: () -> String,
     private val onTurnTranscript: (userText: String, assistantText: String) -> Unit,
     private val onToolCall: (suspend (toolId: String, value: Int, query: String, hour: Int, minute: Int) -> Pair<Boolean, String>)? = null,
+    private val onSessionStateChanged: ((active: Boolean, isMicSession: Boolean) -> Unit)? = null,
+    private val onOverlayUpdate: ((visible: Boolean, active: Boolean, expanded: Boolean, status: String, title: String, body: String) -> Unit)? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -199,7 +201,10 @@ class VoiceSessionManager(
         ttsEngine.applyWhisperGain(enabled)
     }
 
-    fun stopSession() {
+    @Volatile private var suppressWakeOnStop = false
+
+    fun stopSession(resumeWakeWord: Boolean = true) {
+        suppressWakeOnStop = !resumeWakeWord
         userStopped.set(true)
         val deadGen = sessionSeq.incrementAndGet()
         setupWatchdogJob?.cancel()
@@ -216,6 +221,10 @@ class VoiceSessionManager(
         focusController.release()
         sttEngine.reset()
         responseEngine.reset()
+        val shouldResumeWake = !suppressWakeOnStop
+        suppressWakeOnStop = false
+        onSessionStateChanged?.invoke(false, shouldResumeWake)
+        onOverlayUpdate?.invoke(false, false, false, "idle", "", "")
         _snapshot.update {
             if (sessionSeq.get() == deadGen) {
                 it.copy(
@@ -418,6 +427,7 @@ class VoiceSessionManager(
             setupWatchdogJob = null
             setupComplete.set(true)
             reconnectAttempts.set(0)
+            onSessionStateChanged?.invoke(true, streamMicWhenReady)
             val connectMs = (SystemClock.elapsedRealtime() - sessionOpenMs).coerceAtLeast(1L)
             _snapshot.update {
                 it.copy(
@@ -448,6 +458,7 @@ class VoiceSessionManager(
                     val callId = fc.optString("id")
                     val name = fc.optString("name")
                     val args = fc.optJSONObject("args") ?: JSONObject()
+                    onOverlayUpdate?.invoke(true, true, true, "working", "ANSH · Working", name.replace('_', ' '))
                     val (ok, summary) = runCatching {
                         handler(
                             name,
@@ -488,6 +499,7 @@ class VoiceSessionManager(
                     metrics = it.metrics.copy(vadToSttMs = sttEngine.lastVadToSttMs),
                 )
             }
+            onOverlayUpdate?.invoke(true, true, true, "listening", "ANSH · Listening", liveUser)
         }
 
         serverContent.optJSONObject("outputTranscription")?.optString("text")?.takeIf { it.isNotEmpty() }?.let { chunk ->
@@ -498,6 +510,7 @@ class VoiceSessionManager(
                     metrics = it.metrics.copy(llmMs = responseEngine.lastLlmFirstTokenMs),
                 )
             }
+            onOverlayUpdate?.invoke(true, true, true, "speaking", "ANSH · Speaking", liveReply)
         }
 
         val parts = serverContent.optJSONObject("modelTurn")?.optJSONArray("parts")
@@ -693,6 +706,18 @@ class VoiceSessionManager(
         decl("open_bluetooth_settings", "Open Android Bluetooth settings.")
         decl("brightness", "Set screen brightness percentage (5-100).", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("value", JSONObject().put("type", "INTEGER"))).put("required", JSONArray().put("value")))
         decl("open_app", "Open an installed app by name.", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("query", JSONObject().put("type", "STRING"))).put("required", JSONArray().put("query")))
+        decl("youtube_search", "Open YouTube and search directly for a video/song query.", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("query", JSONObject().put("type", "STRING"))).put("required", JSONArray().put("query")))
+        decl("navigate_maps", "Start Google Maps navigation to a destination.", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("query", JSONObject().put("type", "STRING"))).put("required", JSONArray().put("query")))
+        decl("play_music", "Play a song, artist, or playlist on Spotify or YouTube Music.", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("query", JSONObject().put("type", "STRING"))).put("required", JSONArray().put("query")))
+        decl("media_now", "Check what song or media is currently playing on the phone.")
+        decl("notifications_read", "Read and summarize recent unread notifications (WhatsApp, SMS, Instagram, etc.).")
+        decl("screen_read", "List all visible buttons, inputs and text on the active Android screen (password fields excluded).")
+        decl("screen_tap", "Tap ANY visible button or element on screen by label (e.g. Like, Share, Comment, Subscribe, Search, Skip, Send).", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("query", JSONObject().put("type", "STRING"))).put("required", JSONArray().put("query")))
+        decl("screen_type", "Type text into the open search/input box on screen and press Enter/Search.", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("query", JSONObject().put("type", "STRING"))).put("required", JSONArray().put("query")))
+        decl("screen_scroll", "Scroll the active screen down or up.", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("query", JSONObject().put("type", "STRING"))).put("required", JSONArray().put("query")))
+        decl("screen_back", "Press Android system Back button.")
+        decl("screen_home", "Go to Android Home screen.")
+        decl("see_screen", "Capture and visually analyze what is currently on the phone screen like Gemini.", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("query", JSONObject().put("type", "STRING"))))
         decl("web_search", "Search the live web directly without an API key.", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("query", JSONObject().put("type", "STRING"))).put("required", JSONArray().put("query")))
         decl("set_timer", "Start a countdown timer for N minutes.", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("value", JSONObject().put("type", "INTEGER"))).put("required", JSONArray().put("value")))
         decl("set_alarm", "Set an alarm for 24-hour hour (0-23) and minute (0-59).", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("hour", JSONObject().put("type", "INTEGER")).put("minute", JSONObject().put("type", "INTEGER"))).put("required", JSONArray().put("hour")))

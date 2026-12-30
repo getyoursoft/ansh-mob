@@ -1,6 +1,6 @@
 [package]
 name = "jarvis-studio-gui"
-version = "1.1.2"
+version = "1.2.0"
 description = "JARVIS — local AI voice assistant"
 edition = "2021"
 

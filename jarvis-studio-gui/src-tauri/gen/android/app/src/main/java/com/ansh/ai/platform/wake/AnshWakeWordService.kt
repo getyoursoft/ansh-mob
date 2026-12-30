@@ -70,7 +70,7 @@ class AnshWakeWordService : Service() {
             _running.value = true
             startListeningLoop()
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private fun startForegroundCompat() {

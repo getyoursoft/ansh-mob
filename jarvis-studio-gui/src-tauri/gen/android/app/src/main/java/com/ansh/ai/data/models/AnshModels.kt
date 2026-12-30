@@ -146,6 +146,12 @@ data class AppUpdateSnapshot(
     val phase: String = "idle",
     val latestVersion: String? = null,
     val releaseId: String? = null,
+    val title: String = "",
+    val notes: List<String> = emptyList(),
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val legacy: Boolean = false,
+    val incompatible: Boolean = false,
     val error: String? = null,
 )
 
@@ -217,6 +223,33 @@ data class CastDeviceItem(
     val port: Int,
 )
 
+data class NowPlayingState(
+    val ok: Boolean = false,
+    val pkg: String = "",
+    val title: String = "",
+    val artist: String = "",
+    val playing: Boolean = false,
+    val positionMs: Long = 0L,
+    val message: String = "",
+)
+
+data class ActiveNotificationItem(
+    val key: String,
+    val pkg: String,
+    val app: String,
+    val title: String,
+    val text: String,
+    val postTime: Long,
+    val canReply: Boolean,
+)
+
+data class ContactCandidate(
+    val name: String,
+    val number: String,
+    val route: String,
+    val app: String,
+)
+
 data class AnshUiState(
     val themeMode: AnshThemeMode = AnshThemeMode.DARK,
     val dynamicColor: Boolean = false,
@@ -255,5 +288,9 @@ data class AnshUiState(
     val pcMac: String = "",
     val castDevices: List<CastDeviceItem> = emptyList(),
     val isScanningDevices: Boolean = false,
+    val nowPlaying: NowPlayingState = NowPlayingState(),
+    val activeNotifications: List<ActiveNotificationItem> = emptyList(),
+    val contactCandidates: List<ContactCandidate> = emptyList(),
+    val contactLookupMessage: String = "",
     val statusMessage: String? = null,
 )

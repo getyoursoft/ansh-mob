@@ -210,6 +210,20 @@ class JarvisNotificationListener : NotificationListenerService() {
         return semantic ?: replyable.firstOrNull()
     }
 
+    /** True when the active notification [key] exposes a free-form inline reply box. */
+    fun canReply(key: String): Boolean {
+        val sbn = activeNotifications?.firstOrNull { it.key == key } ?: return false
+        return replyAction(sbn.notification) != null
+    }
+
+    /** Sends an explicit user-approved reply to the specific notification [key] via RemoteInput. */
+    fun replyByKey(key: String, text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return false
+        val sbn = activeNotifications?.firstOrNull { it.key == key } ?: return false
+        return reply(sbn, trimmed)
+    }
+
     /**
      * Fill the notification's reply box with [text] and press its send. Confirmed only
      * when the app reacts — updates the notification with the reply, or clears it —

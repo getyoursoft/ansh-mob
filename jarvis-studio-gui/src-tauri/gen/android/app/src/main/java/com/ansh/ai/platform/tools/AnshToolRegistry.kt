@@ -3,12 +3,18 @@ package com.ansh.ai.platform.tools
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
 import android.provider.Settings
+import android.util.Base64
 import com.ansh.ai.data.models.DeviceSupportLevel
 import com.ansh.ai.data.models.ToolRisk
 import com.ansh.ai.data.repository.DirectWebSearch
+import com.ansh.ai.data.repository.SecretKeyRepository
+import com.ansh.ai.platform.screen.ScreenShareService
+import com.ansh.ai.platform.vision.VisionAnalyzer
 import com.jarvis.phone.AnshNativeFacade
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +82,18 @@ object AnshToolRegistry {
         ToolDefinition("set_timer", "Set Timer", "Starts a countdown timer in Clock app.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
         ToolDefinition("set_alarm", "Set Alarm", "Creates an alarm in Clock app.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
         ToolDefinition("open_app", "Open App", "Launches an installed app by name.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("youtube_search", "YouTube Search", "Searches directly inside YouTube app.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("navigate_maps", "Maps Directions", "Opens Google Maps navigation to a destination.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("play_music", "Play Music", "Plays a song/artist on Spotify or YouTube Music.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("media_now", "Now Playing", "Reads the active media session (needs Notification Access).", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("notifications_read", "Read Notifications", "Summarizes active notifications (needs Notification Access).", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("screen_read", "Read Screen Buttons", "Lists visible clickable/editable controls via Accessibility.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("screen_tap", "Tap Screen Button", "Taps Like, Share, Comment, Subscribe, Search or any visible button.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("screen_type", "Type & Search", "Enters text into the open search/text field and submits.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("screen_scroll", "Scroll Screen", "Scrolls active screen up or down.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("screen_back", "Go Back", "Presses system Back via Accessibility.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("screen_home", "Go Home", "Returns to Android Home via Accessibility.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("see_screen", "See Live Screen", "Captures screen & analyzes with Gemini Vision.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
         ToolDefinition("web_search", "Direct Web Search", "Searches DuckDuckGo / Google News / Wikipedia without an API key.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
         ToolDefinition("open_wifi_settings", "Wi-Fi Panel", "Opens Android Wi-Fi settings panel (OS blocks silent toggle).", ToolRisk.LOW, DeviceSupportLevel.SETTINGS),
         ToolDefinition("open_bluetooth_settings", "Bluetooth Settings", "Opens Android Bluetooth settings.", ToolRisk.LOW, DeviceSupportLevel.SETTINGS),
@@ -137,6 +155,153 @@ object AnshToolRegistry {
                     val ok = startSafe(context, intent)
                     val label = String.format(Locale.US, "%02d:%02d", h, m)
                     ToolResult(ok, if (ok) "$label ka alarm laga diya." else "Alarm set nahi hua — Clock app check karo.")
+                }
+                "youtube_search" -> {
+                    val q = query.ifBlank { app }.trim()
+                    if (q.isEmpty()) return@withTimeoutOrNull ToolResult(false, "YouTube pe kya search karna hai?")
+                    val url = Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(q)}")
+                    val ytIntent = Intent(Intent.ACTION_VIEW, url).setPackage("com.google.android.youtube")
+                    val ok = startSafe(context, ytIntent) || startSafe(context, Intent(Intent.ACTION_VIEW, url))
+                    ToolResult(ok, if (ok) "YouTube pe '$q' search kar diya." else "YouTube open nahi hua.")
+                }
+                "navigate_maps" -> {
+                    val dest = query.ifBlank { app }.trim()
+                    if (dest.isEmpty()) return@withTimeoutOrNull ToolResult(false, "Kaha jaana hai? Destination batao.")
+                    if (activity != null) {
+                        val raw = AnshNativeFacade.executeDeviceAction(activity, "navigate", query = dest, mode = "driving")
+                        val obj = runCatching { JSONObject(raw) }.getOrNull()
+                        ToolResult(
+                            obj?.optBoolean("ok", false) ?: false,
+                            obj?.optString("summary").orEmpty().ifBlank { "Maps open kiya." },
+                        )
+                    } else {
+                        val uri = Uri.parse("google.navigation:q=${Uri.encode(dest)}")
+                        val ok = startSafe(context, Intent(Intent.ACTION_VIEW, uri).setPackage("com.google.android.apps.maps")) ||
+                            startSafe(context, Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(dest)}")))
+                        ToolResult(ok, if (ok) "Maps navigation shuru: $dest." else "Maps app open nahi hua.")
+                    }
+                }
+                "play_music" -> {
+                    val song = query.trim()
+                    if (song.isEmpty()) return@withTimeoutOrNull ToolResult(false, "Konsa gaana bajana hai?")
+                    if (activity != null) {
+                        val raw = AnshNativeFacade.executeDeviceAction(activity, "play", query = song, app = app)
+                        val obj = runCatching { JSONObject(raw) }.getOrNull()
+                        ToolResult(
+                            obj?.optBoolean("ok", false) ?: false,
+                            obj?.optString("summary").orEmpty().ifBlank { "Music request sent." },
+                        )
+                    } else {
+                        val searchUrl = Uri.parse("https://music.youtube.com/search?q=${Uri.encode(song)}")
+                        val ok = startSafe(context, Intent(Intent.ACTION_VIEW, searchUrl))
+                        ToolResult(ok, if (ok) "Music search khol diya: $song." else "ANSH open karke music chalao.")
+                    }
+                }
+                "media_now" -> {
+                    val raw = AnshNativeFacade.getNowPlayingJson(context)
+                    val obj = runCatching { JSONObject(raw) }.getOrNull()
+                    if (obj == null || !obj.optBoolean("ok", false)) {
+                        ToolResult(false, obj?.optString("summary").orEmpty().ifBlank { "Nothing is playing." })
+                    } else {
+                        val title = obj.optString("title").ifBlank { "Unknown track" }
+                        val artist = obj.optString("artist")
+                        val stateWord = if (obj.optBoolean("playing", false)) "Playing" else "Paused"
+                        ToolResult(true, if (artist.isNotBlank()) "$stateWord: $title by $artist" else "$stateWord: $title")
+                    }
+                }
+                "notifications_read" -> {
+                    if (!AnshNativeFacade.isNotificationAccessEnabled(context)) {
+                        return@withTimeoutOrNull ToolResult(false, "Notification access off hai. Automation → Alerts Access on karo.")
+                    }
+                    val raw = AnshNativeFacade.getActiveNotificationsJson()
+                    val arr = runCatching { org.json.JSONArray(raw) }.getOrNull()
+                    if (arr == null || arr.length() == 0) {
+                        ToolResult(true, "Koi naya notification nahi hai.")
+                    } else {
+                        val lines = buildList {
+                            val count = arr.length().coerceAtMost(8)
+                            for (i in 0 until count) {
+                                val it = arr.optJSONObject(i) ?: continue
+                                val appName = it.optString("app")
+                                val title = it.optString("title")
+                                val body = it.optString("text").replace('\n', ' ').take(90)
+                                add("[$appName] $title: $body".trim())
+                            }
+                        }
+                        ToolResult(true, "${arr.length()} notifications:\n" + lines.joinToString("\n"))
+                    }
+                }
+                "screen_read" -> {
+                    val raw = AnshNativeFacade.getAccessibleControlsJson(50)
+                    val obj = runCatching { JSONObject(raw) }.getOrNull()
+                    if (obj == null || !obj.optBoolean("ok", false)) {
+                        ToolResult(false, obj?.optString("summary")?.ifBlank { null } ?: "Accessibility service enable karo.")
+                    } else {
+                        val arr = obj.optJSONArray("items")
+                        val names = buildList {
+                            if (arr != null) {
+                                for (i in 0 until arr.length()) {
+                                    val it = arr.optJSONObject(i) ?: continue
+                                    val lbl = it.optString("label").trim()
+                                    if (lbl.isNotBlank()) add(lbl)
+                                }
+                            }
+                        }.distinct().take(28)
+                        ToolResult(true, "Screen (${obj.optString("app")}): ${names.joinToString(", ")}")
+                    }
+                }
+                "screen_tap" -> {
+                    val raw = AnshNativeFacade.tapScreenElementByQuery(query.ifBlank { app })
+                    val obj = runCatching { JSONObject(raw) }.getOrNull()
+                    ToolResult(obj?.optBoolean("ok", false) ?: false, obj?.optString("summary").orEmpty().ifBlank { "Tap finished." })
+                }
+                "screen_type" -> {
+                    val text = query.ifBlank { app }.trim()
+                    if (text.isEmpty()) return@withTimeoutOrNull ToolResult(false, "Kya type karna hai?")
+                    val raw = AnshNativeFacade.typeIntoScreenField(text, submitEnter = true)
+                    val obj = runCatching { JSONObject(raw) }.getOrNull()
+                    ToolResult(obj?.optBoolean("ok", false) ?: false, obj?.optString("summary").orEmpty().ifBlank { "Typed." })
+                }
+                "screen_scroll" -> {
+                    val dir = if (query.contains("up", ignoreCase = true) || query.contains("upar", ignoreCase = true)) "up" else "down"
+                    val raw = AnshNativeFacade.scrollScreen(dir)
+                    val obj = runCatching { JSONObject(raw) }.getOrNull()
+                    ToolResult(obj?.optBoolean("ok", false) ?: false, obj?.optString("summary").orEmpty().ifBlank { "Scrolled $dir." })
+                }
+                "screen_back" -> {
+                    val raw = AnshNativeFacade.navigateGlobal("back")
+                    val obj = runCatching { JSONObject(raw) }.getOrNull()
+                    ToolResult(obj?.optBoolean("ok", false) ?: false, obj?.optString("summary").orEmpty().ifBlank { "Back." })
+                }
+                "screen_home" -> {
+                    val raw = AnshNativeFacade.navigateGlobal("home")
+                    val obj = runCatching { JSONObject(raw) }.getOrNull()
+                    ToolResult(obj?.optBoolean("ok", false) ?: false, obj?.optString("summary").orEmpty().ifBlank { "Home." })
+                }
+                "see_screen" -> {
+                    val frameBmp = ScreenShareService.instance?.captureSingleFrame()
+                        ?: AnshNativeFacade.captureScreenForVisionBase64()?.let { b64 ->
+                            runCatching {
+                                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            }.getOrNull()
+                        }
+                    if (frameBmp == null) {
+                        val fallback = AnshNativeFacade.readAccessibleScreenSummary(25)
+                        ToolResult(false, "Screen capture ke liye Accessibility (Android 11+) ya Screen Share on karo. $fallback")
+                    } else {
+                        try {
+                            val key = SecretKeyRepository(context).readForRequest("geminiKey")
+                            val analysis = VisionAnalyzer.analyzeImage(
+                                bitmap = frameBmp,
+                                question = query.ifBlank { "Describe clearly what is on this screen in natural Hinglish like Gemini." },
+                                geminiApiKey = key,
+                            )
+                            ToolResult(analysis.error == null, analysis.explanation.ifBlank { analysis.ocrText.ifBlank { "Screen dekh liya." } })
+                        } finally {
+                            frameBmp.recycle()
+                        }
+                    }
                 }
                 "web_search" -> {
                     val results = DirectWebSearch.search(query.ifBlank { app }, maxResults = 5)

@@ -1,0 +1,19 @@
+{
+  "versionName": "1.2.0",
+  "title": "ANSH 1.2.0",
+  "features": [
+    { "id": "home-button-assist-v120", "title": "Gemini-style Home-button translucent bottom overlay (AnshAssistActivity) with ROLE_ASSISTANT security guard & Talk to ANSH Quick Settings tile" },
+    { "id": "background-voice-v120", "title": "Foreground microphone service keeps Gemini Live listening when minimized & auto-resumes wake word cleanly" },
+    { "id": "screen-control-v120", "title": "Full Accessibility screen control: YouTube search, Like/Share/Comment/any button tap, type, scroll & live screen vision" },
+    { "id": "media-alerts-preview-v120", "title": "Now Playing MediaSession card, Smart Notifications filter/actions/preview reply, Maps/Spotify voice tools & Message/Call preview" },
+    { "id": "in-app-update-popup-v120", "title": "Direct in-app Update Popup with background download progress, SHA-256 verification & instant PackageInstaller handoff (no Later)" },
+    { "id": "camera-voice-v120", "title": "Gemini-style spoken Camera Vision replies (VOICE ON toggle)" }
+  ],
+  "fixes": [
+    { "id": "fix-island-flicker", "title": "Draggable Dynamic Island updates in place with 100 ms throttling, single owner, and working Stop button" },
+    { "id": "fix-router-anchors", "title": "Anchored LocalToolRouter button triggers & prioritized Skip Ad over next track; HIGH risk typed tools confirm first" },
+    { "id": "fix-update-anr", "title": "Moved 54 MB APK SHA-256 verification & installer prep off the main thread to eliminate ANR" },
+    { "id": "fix-wake-sticky", "title": "Wake word service uses START_STICKY, Battery Unrestricted shortcut & Emergency STOP no longer restarts wake word" },
+    { "id": "fix-ansh-labels", "title": "Renamed Android Accessibility, Notification Listener & Quick Settings tile labels to ANSH" }
+  ]
+}

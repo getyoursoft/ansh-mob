@@ -27,8 +27,17 @@ class TalkTile : TileService() {
     }
 
     private fun open() {
-        val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return
+        val assistIntent = Intent().apply {
+            setClassName(packageName, "com.ansh.ai.assist.AnshAssistActivity")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val launch = if (assistIntent.resolveActivity(packageManager) != null) {
+            assistIntent
+        } else {
+            packageManager.getLaunchIntentForPackage(packageName) ?: return
+        }
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        AssistInbox.markInternalTileLaunch()
         AssistInbox.pressFromTile(this)
         try {
             if (Build.VERSION.SDK_INT >= 34) {
@@ -42,7 +51,8 @@ class TalkTile : TileService() {
                 startActivityAndCollapse(launch)
             }
         } catch (_: RuntimeException) {
-            // Refused: no press may wait for a JARVIS the user didn't see open.
+            // Refused: no press may wait for an assistant screen the user didn't see open.
+            AssistInbox.consumeInternalTileLaunch()
             AssistInbox.clearPress()
         }
     }

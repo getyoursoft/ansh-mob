@@ -138,6 +138,14 @@ object AnshNativeFacade {
     fun checkForUpdatesJson(context: Context, activity: Activity? = null, force: Boolean = true): String =
         AppUpdates.command(context, activity, "check", JSONObject().put("force", force)).toString()
 
+    /** Starts background DownloadManager download (Wi-Fi or mobile data) for the verified release. */
+    fun downloadUpdateJson(context: Context, activity: Activity? = null, releaseId: String): String =
+        AppUpdates.command(context, activity, "download", JSONObject().put("releaseId", releaseId)).toString()
+
+    /** Cancels an active APK update download. */
+    fun cancelUpdateJson(context: Context, activity: Activity? = null): String =
+        AppUpdates.command(context, activity, "cancel", JSONObject()).toString()
+
     /** Opens the install flow for a downloaded, signature-verified update. */
     fun installUpdateJson(context: Context, activity: Activity, releaseId: String): String =
         AppUpdates.command(context, activity, "install", JSONObject().put("releaseId", releaseId)).toString()
@@ -278,20 +286,286 @@ object AnshNativeFacade {
             .toString()
     }
 
+    /** Registers a callback invoked when the user taps Stop/Dismiss on the Dynamic Island overlay. */
+    fun setDynamicIslandStopHandler(handler: (() -> Unit)?) {
+        DynamicIslandOverlay.onStopRequested = handler
+    }
+
+    /** True when ANSH holds Android's Default Digital Assistant role (API 29+). */
+    fun isDefaultAssistantRoleHeld(context: Context): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) return true
+        return runCatching {
+            context.getSystemService(android.app.role.RoleManager::class.java)
+                ?.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT) == true
+        }.getOrDefault(false)
+    }
+
+    /** Process-local token so ANSH internal UI / TalkTile can safely open AnshAssistActivity. */
+    fun markInternalAssistLaunch() {
+        AssistInbox.markInternalTileLaunch()
+    }
+
+    /** Consumes the one-shot internal launch token if fresh. */
+    fun consumeInternalAssistLaunch(): Boolean = AssistInbox.consumeInternalTileLaunch()
+
+    /** Returns live MediaSession playback details via DirectActions (requires Notification Access). */
+    fun getNowPlayingJson(context: Context): String =
+        DirectActions.mediaNow(context.applicationContext).toString()
+
+    /** Resolves a contact name/number for messaging or calling preview (never sends or dials). */
+    fun resolveContactJson(activity: Activity, to: String, app: String): String {
+        val args = CommActionArgs().apply {
+            this.action = "resolve"
+            this.to = to
+            this.app = app
+        }
+        return DirectActions.comm(activity, args).toString()
+    }
+
+    /** Sends a user-approved SMS/WhatsApp message or places an approved call via DirectActions. */
+    fun sendApprovedCommJson(
+        activity: Activity,
+        action: String,
+        name: String,
+        number: String,
+        route: String,
+        app: String,
+        text: String,
+        video: Boolean = false,
+    ): String {
+        val args = CommActionArgs().apply {
+            this.action = action
+            this.name = name
+            this.number = number
+            this.route = route
+            this.app = app
+            this.text = text
+            this.video = video
+        }
+        return DirectActions.comm(activity, args).toString()
+    }
+
+    /** Sends an explicit user-approved RemoteInput reply to a specific notification key. */
+    fun replyToNotificationByKeyJson(key: String, text: String): String {
+        val svc = JarvisNotificationListener.instance
+            ?: return JSONObject().put("ok", false).put("summary", "Notification access is off.").toString()
+        val ok = svc.replyByKey(key, text)
+        return JSONObject()
+            .put("ok", ok)
+            .put("summary", if (ok) "Reply sent." else "Could not confirm reply on that notification.")
+            .toString()
+    }
+
+    /** Presses a safe undoable notification button (`mark_read`, `archive`, `mute`). */
+    fun actOnNotificationJson(key: String, action: String): String {
+        val svc = JarvisNotificationListener.instance
+            ?: return JSONObject().put("ok", false).put("summary", "Notification access is off.").toString()
+        val act = NoticeAct.of(action)
+            ?: return JSONObject().put("ok", false).put("summary", "Unsupported action: $action").toString()
+        return when (svc.press(key, act)) {
+            true -> JSONObject().put("ok", true).put("summary", "${act.done}.").toString()
+            false -> JSONObject().put("ok", false).put("summary", "App did not respond to ${act.button}.").toString()
+            null -> JSONObject().put("ok", false).put("summary", "No ${act.button} button on that notification.").toString()
+        }
+    }
+
     /** Reads active notifications from JarvisNotificationListener (empty list if access off). */
     fun getActiveNotificationsJson(): String {
         val svc = JarvisNotificationListener.instance ?: return "[]"
         val arr = org.json.JSONArray()
-        svc.items().take(25).forEach { item ->
+        svc.items().take(30).forEach { item ->
             arr.put(
                 JSONObject()
+                    .put("key", item.key)
+                    .put("pkg", item.pkg)
                     .put("app", item.app)
                     .put("title", item.title)
-                    .put("text", item.text.take(240))
-                    .put("postTime", item.postTime),
+                    .put("text", item.text.take(280))
+                    .put("postTime", item.postTime)
+                    .put("canReply", svc.canReply(item.key)),
             )
         }
         return arr.toString()
+    }
+
+    /** Returns structured clickable, editable & scrollable screen controls (password fields excluded). */
+    fun getAccessibleControlsJson(maxNodes: Int = 60): String {
+        val svc = JarvisAccessibilityService.instance
+            ?: return JSONObject().put("ok", false).put("summary", "Accessibility service is not enabled.").toString()
+        val snap = svc.snapshot()
+        val items = org.json.JSONArray()
+        snap.nodes
+            .filter { !it.password && (it.clickable || it.editable || it.scrollable || it.text.isNotBlank() || it.description.isNotBlank()) }
+            .take(maxNodes.coerceIn(1, 120))
+            .forEach { n ->
+                val label = n.text.ifBlank { n.description }.take(100)
+                if (label.isNotBlank() || n.editable) {
+                    items.put(
+                        JSONObject()
+                            .put("index", n.index)
+                            .put("label", label.ifBlank { n.role })
+                            .put("role", n.role)
+                            .put("clickable", n.clickable)
+                            .put("editable", n.editable)
+                            .put("scrollable", n.scrollable),
+                    )
+                }
+            }
+        return JSONObject()
+            .put("ok", true)
+            .put("app", snap.app)
+            .put("items", items)
+            .toString()
+    }
+
+    /** Taps ANY visible on-screen button/element matching [query] (e.g. Like, Share, Comment, Search, Subscribe). */
+    fun tapScreenElementByQuery(query: String, timeoutMs: Long = 5_000L): String {
+        val svc = JarvisAccessibilityService.instance
+            ?: return JSONObject().put("ok", false).put("summary", "Enable Accessibility service first.").toString()
+        val needle = query.trim().lowercase()
+        if (needle.isEmpty()) {
+            return JSONObject().put("ok", false).put("summary", "Tell me which button to tap.").toString()
+        }
+        val snap = svc.snapshot()
+        // Score exact match > startsWith > contains > viewId match; prefer clickable nodes.
+        val best = snap.nodes
+            .filter { !it.password && it.enabled }
+            .mapNotNull { n ->
+                val t = n.text.lowercase()
+                val d = n.description.lowercase()
+                val id = n.id.substringAfterLast('/').lowercase()
+                val score = when {
+                    t == needle || d == needle -> 100
+                    t.startsWith(needle) || d.startsWith(needle) -> 85
+                    t.contains(needle) || d.contains(needle) -> 70
+                    id.contains(needle.replace(" ", "_")) || id.contains(needle.replace(" ", "")) -> 55
+                    else -> 0
+                } + if (n.clickable) 10 else 0
+                if (score <= 10) null else score to n
+            }
+            .maxByOrNull { it.first }
+            ?.second
+            ?: return JSONObject().put("ok", false).put("summary", "Button '$query' screen pe nahi mila.").toString()
+
+        val label = best.text.ifBlank { best.description }.ifBlank { query }.take(40)
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var ok = false
+        var summary = "Tapped $label."
+        svc.tapIndex(
+            JarvisAccessibilityService.TargetReceipt(
+                index = best.index,
+                generation = snap.generation,
+                selector = best.selector,
+                expectedApp = snap.app,
+                windowId = best.windowId,
+            ),
+        ) { receipt ->
+            ok = receipt.ok
+            summary = if (receipt.ok) "Tapped $label." else receipt.summary
+            latch.countDown()
+        }
+        latch.await(timeoutMs.coerceIn(1_500L, 8_000L), java.util.concurrent.TimeUnit.MILLISECONDS)
+        return JSONObject().put("ok", ok).put("summary", summary).toString()
+    }
+
+    /** Types [text] into the focused or first editable non-password field, optionally submitting Enter/Search. */
+    fun typeIntoScreenField(text: String, submitEnter: Boolean = true, timeoutMs: Long = 5_000L): String {
+        val svc = JarvisAccessibilityService.instance
+            ?: return JSONObject().put("ok", false).put("summary", "Enable Accessibility service first.").toString()
+        val snap = svc.snapshot()
+        val field = snap.nodes.firstOrNull { !it.password && it.editable && it.focused && it.enabled }
+            ?: snap.nodes.firstOrNull { !it.password && it.editable && it.enabled }
+            ?: return JSONObject().put("ok", false).put("summary", "No editable search/text box is open on screen.").toString()
+
+        val receipt = JarvisAccessibilityService.TargetReceipt(
+            index = field.index,
+            generation = snap.generation,
+            selector = field.selector,
+            expectedApp = snap.app,
+            windowId = field.windowId,
+        )
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var ok = false
+        var summary = "Typed text."
+        svc.setTextIndex(receipt, text) { r ->
+            ok = r.ok
+            summary = if (r.ok) "Typed '$text'." else r.summary
+            latch.countDown()
+        }
+        latch.await(timeoutMs.coerceIn(1_500L, 8_000L), java.util.concurrent.TimeUnit.MILLISECONDS)
+        if (ok && submitEnter && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            Thread.sleep(160L)
+            val fresh = svc.snapshot()
+            val freshField = fresh.nodes.firstOrNull { !it.password && it.editable && it.focused }
+                ?: fresh.nodes.firstOrNull { !it.password && it.editable }
+            if (freshField != null) {
+                val enterLatch = java.util.concurrent.CountDownLatch(1)
+                svc.imeEnter(
+                    JarvisAccessibilityService.TargetReceipt(
+                        index = freshField.index,
+                        generation = fresh.generation,
+                        selector = freshField.selector,
+                        expectedApp = fresh.app,
+                        windowId = freshField.windowId,
+                    ),
+                ) { enterLatch.countDown() }
+                enterLatch.await(2_500L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                summary = "Searched '$text'."
+            }
+        }
+        return JSONObject().put("ok", ok).put("summary", summary).toString()
+    }
+
+    /** Scrolls the active screen `"down"` or `"up"`. */
+    fun scrollScreen(direction: String, timeoutMs: Long = 4_500L): String {
+        val svc = JarvisAccessibilityService.instance
+            ?: return JSONObject().put("ok", false).put("summary", "Enable Accessibility service first.").toString()
+        val dir = if (direction.equals("up", ignoreCase = true)) "up" else "down"
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var ok = false
+        var summary = "Scrolled $dir."
+        svc.scrollDir(dir) { r ->
+            ok = r.ok
+            summary = r.summary
+            latch.countDown()
+        }
+        latch.await(timeoutMs.coerceIn(1_500L, 7_000L), java.util.concurrent.TimeUnit.MILLISECONDS)
+        return JSONObject().put("ok", ok).put("summary", summary).toString()
+    }
+
+    /** Triggers system Back or Home navigation via Accessibility global action. */
+    fun navigateGlobal(action: String, timeoutMs: Long = 4_000L): String {
+        val svc = JarvisAccessibilityService.instance
+            ?: return JSONObject().put("ok", false).put("summary", "Enable Accessibility service first.").toString()
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var ok = false
+        var summary = ""
+        val cb: (JarvisAccessibilityService.ActionReceipt) -> Unit = { r ->
+            ok = r.ok
+            summary = r.summary
+            latch.countDown()
+        }
+        when (action.lowercase()) {
+            "home" -> svc.goHome(cb)
+            "quick_settings" -> svc.openQuickSettings(cb)
+            else -> svc.goBack(cb)
+        }
+        latch.await(timeoutMs.coerceIn(1_500L, 6_000L), java.util.concurrent.TimeUnit.MILLISECONDS)
+        return JSONObject().put("ok", ok).put("summary", summary.ifBlank { "Done." }).toString()
+    }
+
+    /** Captures a live screenshot via Android 11+ Accessibility takeScreenshot (masks ANSH overlays). */
+    fun captureScreenForVisionBase64(timeoutMs: Long = 5_000L): String? {
+        val svc = JarvisAccessibilityService.instance ?: return null
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return null
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var result: String? = null
+        svc.captureScreenshotBase64 { b64 ->
+            result = b64
+            latch.countDown()
+        }
+        latch.await(timeoutMs.coerceIn(1_500L, 7_000L), java.util.concurrent.TimeUnit.MILLISECONDS)
+        return result
     }
 
     /** Lists user-launchable installed apps (label to packageName) sorted alphabetically. */

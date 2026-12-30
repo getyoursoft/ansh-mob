@@ -68,6 +68,7 @@ import com.ansh.ai.core.theme.AnshLavenderDim
 import com.ansh.ai.core.theme.AnshSuccess
 import com.ansh.ai.core.theme.AnshSuccessDim
 import com.ansh.ai.data.models.AnshUiState
+import com.ansh.ai.data.models.ContactCandidate
 import com.ansh.ai.data.models.ScreenShareState
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -90,6 +91,15 @@ fun AutomationScreen(
     onOpenAccessibility: () -> Unit,
     onOpenOverlay: () -> Unit,
     onOpenNotificationListener: () -> Unit,
+    onOpenDefaultAssistant: () -> Unit = {},
+    onTryAssistOverlay: () -> Unit = {},
+    onOpenBatterySettings: () -> Unit = {},
+    onRefreshMediaAndAlerts: () -> Unit = {},
+    onActNotification: (String, String) -> Unit = { _, _ -> },
+    onReplyNotification: (String, String) -> Unit = { _, _ -> },
+    onResolveContact: (String, String) -> Unit = { _, _ -> },
+    onSendApprovedComm: (String, ContactCandidate, String) -> Unit = { _, _, _ -> },
+    onClearContactCandidates: () -> Unit = {},
     onOpenDevices: () -> Unit,
 ) {
     var torchOn by remember { mutableStateOf(false) }
@@ -383,8 +393,79 @@ fun AutomationScreen(
                                 ),
                             )
                         }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onOpenDefaultAssistant)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            AnshIconBadge(
+                                icon = Icons.Rounded.Dock,
+                                tint = AnshLavender,
+                                containerColor = AnshLavenderDim,
+                                size = 40.dp,
+                                iconSize = 20.dp,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Home button assistant",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "Set ANSH default so long-press Home opens overlay",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
+            }
+
+            // Phase 2: Now Playing (MediaSessionManager), Smart Notifications & Message/Call Preview
+            item(key = "now-playing-card") {
+                NowPlayingCard(
+                    nowPlaying = uiState.nowPlaying,
+                    notificationAccessEnabled = uiState.permissions.notificationListener,
+                    onRefresh = onRefreshMediaAndAlerts,
+                    onMediaAction = onRunTool,
+                    onOpenNotificationAccess = onOpenNotificationListener,
+                )
+            }
+
+            item(key = "smart-notifications-card") {
+                NotificationIntelligenceCard(
+                    notifications = uiState.activeNotifications,
+                    accessEnabled = uiState.permissions.notificationListener,
+                    onRefresh = onRefreshMediaAndAlerts,
+                    onOpenAccess = onOpenNotificationListener,
+                    onAct = onActNotification,
+                    onReply = onReplyNotification,
+                )
+            }
+
+            item(key = "messaging-preview-card") {
+                QuickMessagingPreviewCard(
+                    candidates = uiState.contactCandidates,
+                    lookupMessage = uiState.contactLookupMessage,
+                    onResolve = onResolveContact,
+                    onSendApproved = onSendApprovedComm,
+                    onClearCandidates = onClearContactCandidates,
+                )
             }
 
             // Local controls chip + toggle for secondary real permissions/tools
@@ -450,6 +531,8 @@ fun AutomationScreen(
                             OutlinedButton(onClick = onOpenNotificationListener) {
                                 Text(if (uiState.permissions.notificationListener) "Alerts Access: On" else "Alerts Access")
                             }
+                            OutlinedButton(onClick = onOpenBatterySettings) { Text("Battery Unrestricted") }
+                            OutlinedButton(onClick = onTryAssistOverlay) { Text("Test Overlay") }
                             if (uiState.permissions.wakeWordRunning) {
                                 OutlinedButton(onClick = onStopWakeWord) { Text("Stop Wake-word") }
                             }

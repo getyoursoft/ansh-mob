@@ -1,0 +1,170 @@
+package com.ansh.ai.platform.voice
+
+import android.app.Activity
+import android.content.Context
+import com.ansh.ai.data.models.ChatMessage
+import com.ansh.ai.data.models.MessageRole
+import com.ansh.ai.data.preferences.AnshPreferences
+import com.ansh.ai.data.repository.SecretKeyRepository
+import com.ansh.ai.platform.VoiceEngine
+import com.ansh.ai.platform.tools.AnshToolRegistry
+import com.ansh.ai.platform.wake.AnshWakeWordService
+import com.jarvis.phone.AnshNativeFacade
+import java.lang.ref.WeakReference
+import java.util.UUID
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+
+/**
+ * Shared application-scoped voice holder so Home-button Assist overlay, background
+ * Dynamic Island, and full-screen `NativeMainActivity` share ONE seamless live session
+ * with zero mic conflicts or lost conversation context.
+ */
+object AnshVoiceHub {
+    data class ToolEvent(val toolId: String, val ok: Boolean, val summary: String)
+
+    @Volatile private var engine: VoiceEngine? = null
+    @Volatile private var appCtx: Context? = null
+    @Volatile private var activityRef: WeakReference<Activity>? = null
+    @Volatile private var islandPreviewEnabled: Boolean = false
+
+    private val _turns = MutableSharedFlow<Pair<ChatMessage?, ChatMessage?>>(extraBufferCapacity = 16)
+    val turns: SharedFlow<Pair<ChatMessage?, ChatMessage?>> = _turns.asSharedFlow()
+
+    private val _toolEvents = MutableSharedFlow<ToolEvent>(extraBufferCapacity = 16)
+    val toolEvents: SharedFlow<ToolEvent> = _toolEvents.asSharedFlow()
+
+    fun attachActivity(activity: Activity) {
+        activityRef = WeakReference(activity)
+    }
+
+    fun setIslandPreviewEnabled(context: Context, enabled: Boolean) {
+        islandPreviewEnabled = enabled
+        val ctx = context.applicationContext
+        appCtx = ctx
+        AnshNativeFacade.updateDynamicIsland(
+            context = ctx,
+            visible = enabled,
+            active = enabled,
+            expanded = enabled,
+            status = if (enabled) "listening" else "idle",
+            title = "ANSH",
+            body = if (enabled) "Cross-app Dynamic Island active (drag to move)" else "",
+        )
+    }
+
+    fun getOrCreate(context: Context): VoiceEngine {
+        val existing = engine
+        if (existing != null) return existing
+        synchronized(this) {
+            engine?.let { return it }
+            val ctx = context.applicationContext
+            appCtx = ctx
+            AnshNativeFacade.setDynamicIslandStopHandler { stopActiveVoice(resumeWakeWord = false) }
+            val prefs = AnshPreferences(ctx)
+            val secrets = SecretKeyRepository(ctx)
+            val created = VoiceEngine(
+                context = ctx,
+                geminiKeyProvider = { secrets.readForRequest("geminiKey") },
+                geminiVoiceProvider = { prefs.geminiVoice },
+                whisperModeProvider = { prefs.whisperMode },
+                systemPromptProvider = {
+                    val memories = prefs.loadMemories().takeLast(12)
+                    val memText = if (memories.isEmpty()) "" else {
+                        "\nUser memory:\n" + memories.joinToString("\n") { "- [${it.category}] ${it.content}" }
+                    }
+                    val whisperNote = if (prefs.whisperMode) " Whisper Mode is ON: speak softly and briefly." else ""
+                    "You are ANSH, a smart personal AI voice assistant built for ${prefs.userName} by Anshu Dubey. " +
+                        "${prefs.voiceStyle.instruction} ${prefs.voiceSpeed.instruction}$whisperNote " +
+                        "You have FULL Android control tools: " +
+                        "open_app, youtube_search (searches directly inside YouTube!), " +
+                        "navigate_maps (opens Google Maps directions), play_music (Spotify / YouTube Music), " +
+                        "media_now (checks what song is playing), notifications_read (summarizes active alerts), " +
+                        "screen_read (lists every button/text currently on screen), " +
+                        "screen_tap (taps ANY button on screen like Like, Share, Comment, Subscribe, Search, Skip, Send), " +
+                        "screen_type (types text into search/input boxes & hits Enter), " +
+                        "screen_scroll (up/down), screen_back, screen_home, " +
+                        "see_screen (captures live screenshot & reads what is visible like Gemini), " +
+                        "flashlight_on/off, volume_up/down, mute/unmute, media controls, dnd, ringer, brightness, set_timer, set_alarm, and web_search. " +
+                        "Never silently send messages or place calls without user confirmation. " +
+                        "When user asks to search inside YouTube or another app, play music, get directions, check notifications, or tap Like/Share/Comment/any button, ALWAYS call the right tool immediately (use screen_read first if unsure of exact button text) and briefly confirm in voice.$memText"
+                },
+                onTurnTranscript = { userText, assistantText ->
+                    val now = System.currentTimeMillis()
+                    val uMsg = userText.takeIf { it.isNotBlank() }?.let {
+                        ChatMessage(
+                            id = UUID.randomUUID().toString(),
+                            role = MessageRole.USER,
+                            content = it,
+                            timestampMs = now,
+                            providerLabel = "Gemini Live",
+                        )
+                    }
+                    val aMsg = assistantText.takeIf { it.isNotBlank() }?.let {
+                        ChatMessage(
+                            id = UUID.randomUUID().toString(),
+                            role = MessageRole.ASSISTANT,
+                            content = it,
+                            timestampMs = now + 1L,
+                            providerLabel = "Gemini Live · ${prefs.geminiVoice.voiceName}",
+                        )
+                    }
+                    if (uMsg != null || aMsg != null) {
+                        val current = prefs.loadMessages()
+                        val merged = current + listOfNotNull(uMsg, aMsg)
+                        prefs.saveMessages(merged)
+                        _turns.tryEmit(uMsg to aMsg)
+                    }
+                },
+                onToolCall = { toolId, value, query, hour, minute ->
+                    val res = AnshToolRegistry.execute(
+                        activity = activityRef?.get(),
+                        context = ctx,
+                        toolId = toolId,
+                        value = value,
+                        query = query,
+                        hour = hour,
+                        minute = minute,
+                    )
+                    _toolEvents.tryEmit(ToolEvent(toolId, res.ok, res.summary))
+                    res.ok to res.summary
+                },
+                onSessionStateChanged = { isActive, flag ->
+                    if (isActive && flag) {
+                        if (AnshWakeWordService.running.value) AnshWakeWordService.stop(ctx)
+                        AnshVoiceForegroundService.start(ctx)
+                    } else if (!isActive) {
+                        AnshVoiceForegroundService.stop(ctx)
+                        // On stop, `flag` carries whether wake-word auto-resume is allowed.
+                        if (flag && prefs.wakeWordEnabled && !AnshWakeWordService.running.value) {
+                            AnshWakeWordService.start(ctx)
+                        }
+                    }
+                },
+                onOverlayUpdate = { visible, active, expanded, status, title, body ->
+                    if (!visible && !active && islandPreviewEnabled) {
+                        AnshNativeFacade.updateDynamicIsland(
+                            context = ctx,
+                            visible = true,
+                            active = true,
+                            expanded = true,
+                            status = "listening",
+                            title = "ANSH",
+                            body = "Cross-app Dynamic Island active (drag to move)",
+                        )
+                    } else {
+                        AnshNativeFacade.updateDynamicIsland(ctx, visible, active, expanded, status, title, body)
+                    }
+                },
+            )
+            engine = created
+            return created
+        }
+    }
+
+    fun stopActiveVoice(resumeWakeWord: Boolean = true) {
+        engine?.stopSession(resumeWakeWord)
+        appCtx?.let { AnshVoiceForegroundService.stop(it) }
+    }
+}

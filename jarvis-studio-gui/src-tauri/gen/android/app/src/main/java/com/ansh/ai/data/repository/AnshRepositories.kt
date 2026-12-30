@@ -114,21 +114,48 @@ class DeviceStatusRepository(private val context: Context) {
     fun readUpdateSnapshot(activity: Activity? = null): AppUpdateSnapshot =
         parseUpdateJson(AnshNativeFacade.getUpdateStatusJson(appCtx, activity))
 
-    suspend fun checkForUpdates(activity: Activity? = null): AppUpdateSnapshot =
+    suspend fun checkForUpdates(activity: Activity? = null, force: Boolean = true): AppUpdateSnapshot =
         withContext(Dispatchers.IO) {
-            parseUpdateJson(AnshNativeFacade.checkForUpdatesJson(appCtx, activity, force = true))
+            parseUpdateJson(AnshNativeFacade.checkForUpdatesJson(appCtx, activity, force = force))
         }
 
-    fun installUpdate(activity: Activity, releaseId: String): AppUpdateSnapshot =
-        parseUpdateJson(AnshNativeFacade.installUpdateJson(appCtx, activity, releaseId))
+    suspend fun downloadUpdate(activity: Activity? = null, releaseId: String): AppUpdateSnapshot =
+        withContext(Dispatchers.IO) {
+            parseUpdateJson(AnshNativeFacade.downloadUpdateJson(appCtx, activity, releaseId))
+        }
+
+    suspend fun installUpdate(activity: Activity, releaseId: String): AppUpdateSnapshot =
+        withContext(Dispatchers.IO) {
+            parseUpdateJson(AnshNativeFacade.installUpdateJson(appCtx, activity, releaseId))
+        }
 
     private fun parseUpdateJson(raw: String): AppUpdateSnapshot {
         val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return AppUpdateSnapshot()
         val release = obj.optJSONObject("release")
+        val notes = buildList {
+            release?.optJSONArray("features")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    item.optString("title").trim().takeIf { it.isNotEmpty() }?.let { add(it) }
+                }
+            }
+            release?.optJSONArray("fixes")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    item.optString("title").trim().takeIf { it.isNotEmpty() }?.let { add(it) }
+                }
+            }
+        }
         return AppUpdateSnapshot(
             phase = obj.optString("phase", "idle").ifBlank { "idle" },
             latestVersion = release?.optString("versionName")?.takeIf { it.isNotBlank() },
             releaseId = release?.optString("id")?.takeIf { it.isNotBlank() },
+            title = release?.optString("title").orEmpty(),
+            notes = notes,
+            downloadedBytes = obj.optLong("downloaded", 0L).coerceAtLeast(0L),
+            totalBytes = obj.optLong("total", 0L).coerceAtLeast(0L),
+            legacy = release?.optBoolean("legacy", false) ?: false,
+            incompatible = release?.optBoolean("incompatible", false) ?: false,
             error = obj.optString("error").takeIf { it.isNotBlank() },
         )
     }

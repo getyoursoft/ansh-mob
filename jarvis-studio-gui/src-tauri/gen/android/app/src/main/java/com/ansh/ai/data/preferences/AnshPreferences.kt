@@ -84,6 +84,10 @@ class AnshPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_BRIEFING_NOTIFS, false)
         set(value) { prefs.edit().putBoolean(KEY_BRIEFING_NOTIFS, value).apply() }
 
+    var wakeWordEnabled: Boolean
+        get() = prefs.getBoolean(KEY_WAKE_WORD_ENABLED, false)
+        set(value) { prefs.edit().putBoolean(KEY_WAKE_WORD_ENABLED, value).apply() }
+
     var speakReplies: Boolean
         get() = prefs.getBoolean(KEY_SPEAK_REPLIES, true)
         set(value) { prefs.edit().putBoolean(KEY_SPEAK_REPLIES, value).apply() }
@@ -272,6 +276,7 @@ class AnshPreferences(context: Context) {
         private const val KEY_WHISPER_MODE = "whisper_mode"
         private const val KEY_WEATHER_CITY = "briefing_weather_city"
         private const val KEY_BRIEFING_NOTIFS = "briefing_include_notifs"
+        private const val KEY_WAKE_WORD_ENABLED = "wake_word_enabled"
         private const val KEY_TASKS = "ansh_tasks"
         private const val KEY_CLIPS = "ansh_clips"
         private const val KEY_SPEAK_REPLIES = "speak_replies"

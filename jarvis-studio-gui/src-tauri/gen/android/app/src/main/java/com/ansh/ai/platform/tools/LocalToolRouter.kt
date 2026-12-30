@@ -10,6 +10,7 @@ object LocalToolRouter {
         val toolId: String,
         val value: Int = 0,
         val query: String = "",
+        val app: String = "",
         val hour: Int = -1,
         val minute: Int = 0,
     )
@@ -63,11 +64,47 @@ object LocalToolRouter {
             }
         }
 
+        // Ad skip must take priority over media_next
+        if (Regex("\\bskip\\s+ad\\b").containsMatchIn(text)) {
+            return MatchedTool("screen_tap", query = "skip")
+        }
+
+        // Now playing query
+        if (Regex("\\b(what'?s playing|abhi kya baj|kaunsa gaana|which song is playing|now playing)\\b").containsMatchIn(text)) {
+            return MatchedTool("media_now")
+        }
+
+        // Notification summary
+        if (Regex("\\b(read notifications|notifications padho|unread notifications|koi message aaya|show notifications|mere notifications)\\b").containsMatchIn(text)) {
+            return MatchedTool("notifications_read")
+        }
+
         // Media playback
-        if (Regex("\\b(next song|next track|agla gaana|skip)\\b").containsMatchIn(text)) return MatchedTool("media_next")
+        if (Regex("\\b(next song|next track|agla gaana)\\b|^skip$").containsMatchIn(text)) return MatchedTool("media_next")
         if (Regex("\\b(previous song|previous track|pichla gaana)\\b").containsMatchIn(text)) return MatchedTool("media_previous")
         if (Regex("^(play|pause|resume|play pause|gaana roko|music pause)$").containsMatchIn(text)) {
             return MatchedTool("media_play_pause")
+        }
+
+        // Music play via Spotify / YouTube Music
+        Regex("^play\\s+(.+?)\\s+(?:on|in)\\s+(spotify|youtube music|yt music)$").find(text)?.let { m ->
+            val targetApp = if (m.groupValues[2].contains("youtube") || m.groupValues[2].contains("yt")) "youtube_music" else "spotify"
+            return MatchedTool("play_music", query = m.groupValues[1].trim(), app = targetApp)
+        }
+        Regex("^(spotify|yt music|youtube music)\\s+(?:pe|par|me|mein)\\s+(.+?)(?:\\s+(?:bajao|play karo|chalao|lagao))?$").find(text)?.let { m ->
+            val song = m.groupValues[2].trim()
+            val targetApp = if (m.groupValues[1].contains("youtube") || m.groupValues[1].contains("yt")) "youtube_music" else "spotify"
+            if (song.length >= 2 && song !in setOf("kholo", "open", "khol")) {
+                return MatchedTool("play_music", query = song, app = targetApp)
+            }
+        }
+
+        // Google Maps navigation
+        Regex("^(?:navigate to|directions to|take me to|route to)\\s+(.+)$").find(text)?.let { m ->
+            return MatchedTool("navigate_maps", query = m.groupValues[1].trim())
+        }
+        Regex("^(?:maps?)\\s+(?:pe|par|me|mein)\\s+(.+?)\\s+(?:navigate|directions|rasta|route)(?:\\s+karo|\\s+dikhao|\\s+batao)?$").find(text)?.let { m ->
+            return MatchedTool("navigate_maps", query = m.groupValues[1].trim())
         }
 
         // Brightness
@@ -99,6 +136,45 @@ object LocalToolRouter {
                 if (meridiem == "am" && h == 12) h = 0
                 if (h in 0..23 && min in 0..59) return MatchedTool("set_alarm", hour = h, minute = min)
             }
+        }
+
+        // YouTube direct search ("youtube pe lofi search karo", "search cats on youtube")
+        Regex("(?:youtube|yt)\\s+(?:pe|par|me|mein|on)\\s+(.+)$").find(text)?.let { m ->
+            val q = m.groupValues[1]
+                .replace(Regex("\\s+(?:search karo|search|chalao|lagao|dikhao|play karo|karo)$"), "")
+                .trim()
+            if (q.length >= 2 && q !in setOf("kholo", "open", "khol", "khol do", "band")) {
+                return MatchedTool("youtube_search", query = q)
+            }
+        }
+        Regex("^search\\s+(.+?)\\s+(?:on|in)\\s+(?:youtube|yt)$").find(text)?.let { m ->
+            return MatchedTool("youtube_search", query = m.groupValues[1].trim())
+        }
+
+        // Live screen vision ("meri screen dekho", "see my screen", "screen pe kya hai")
+        if (Regex("\\b(see my screen|read my screen|what'?s on my screen|meri screen dekho|screen dekho|screen pe kya)\\b").containsMatchIn(text)) {
+            return MatchedTool("see_screen", query = raw.trim())
+        }
+
+        // Screen navigation & scrolling
+        if (Regex("\\b(scroll down|neeche scroll|niche scroll|scroll niche)\\b").containsMatchIn(text)) {
+            return MatchedTool("screen_scroll", query = "down")
+        }
+        if (Regex("\\b(scroll up|upar scroll|oopar scroll)\\b").containsMatchIn(text)) {
+            return MatchedTool("screen_scroll", query = "up")
+        }
+        if (Regex("^(back|go back|back jao|piche jao|peeche jao)$").matches(text)) return MatchedTool("screen_back")
+        if (Regex("^(home|go home|home screen|home jao)$").matches(text)) return MatchedTool("screen_home")
+
+        // Common app buttons (anchored so normal sentences containing "save"/"share" never misfire!)
+        Regex("^(?:please\\s+)?(like|share|comment|subscribe|dislike|follow|skip|skip ad|save)(?:\\s+(?:karo|kar do|button|dabao|daba do|click|tap|press))?$").find(text)?.let { m ->
+            return MatchedTool("screen_tap", query = m.groupValues[1].trim())
+        }
+        Regex("^(?:tap|click|press)\\s+([a-z0-9 ._-]{2,32})$").find(text)?.let { m ->
+            return MatchedTool("screen_tap", query = m.groupValues[1].trim())
+        }
+        Regex("^([a-z0-9 ._-]{2,32})\\s+(?:dabao|daba do|click karo|tap karo)$").find(text)?.let { m ->
+            return MatchedTool("screen_tap", query = m.groupValues[1].trim())
         }
 
         // Open app ("open youtube", "whatsapp kholo")

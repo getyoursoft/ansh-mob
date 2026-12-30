@@ -84,13 +84,14 @@ fun CameraAssistantScreen(
     uiState: AnshUiState,
     onBack: () -> Unit,
     onRequestCameraPermission: () -> Unit,
-    onAnalyzeBitmap: (Bitmap, String) -> Unit,
+    onAnalyzeBitmap: (Bitmap, String, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var lensFacing by remember { mutableStateOf(CameraSelector.LENS_FACING_BACK) }
     var flashOn by remember { mutableStateOf(false) }
-    var question by remember { mutableStateOf("Is packet pe kya likha hai?") }
+    var speakReply by remember { mutableStateOf(true) }
+    var question by remember { mutableStateOf("Isme kya dikh raha hai?") }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var camera by remember { mutableStateOf<Camera?>(null) }
     var bindError by remember { mutableStateOf<String?>(null) }
@@ -115,7 +116,8 @@ fun CameraAssistantScreen(
                         if (bmp != null) {
                             onAnalyzeBitmap(
                                 bmp,
-                                question.trim().ifBlank { "What is in front of me? Read any text or explain." },
+                                question.trim().ifBlank { "Describe what you see in front of the camera naturally like Gemini (e.g. 'Haan, mujhe camera me ... dikh raha hai')." },
+                                speakReply,
                             )
                         }
                     }
@@ -419,14 +421,22 @@ fun CameraAssistantScreen(
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text(
-                        text = uiState.speechLanguage.label.uppercase().take(4),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            letterSpacing = 1.1.sp,
-                        ),
-                        color = AnshAmber,
-                    )
+                    Surface(
+                        onClick = { speakReply = !speakReply },
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (speakReply) Color(0xFF3A2B11) else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, if (speakReply) AnshAmber.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Text(
+                            text = if (speakReply) "VOICE ON" else "VOICE OFF",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                letterSpacing = 1.sp,
+                            ),
+                            color = if (speakReply) AnshAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(

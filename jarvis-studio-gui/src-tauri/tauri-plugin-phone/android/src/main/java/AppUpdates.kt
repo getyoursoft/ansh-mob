@@ -119,7 +119,7 @@ internal object AppUpdates {
                     save(ctx, s); ctx.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
                 }
                 "open" -> { val s = state(ctx); s.remove("skipped"); s.remove("snoozedUntil"); save(ctx, s) }
-                "install" -> { requireRelease(ctx, options); require(activity != null && foreground) { "Open JARVIS to install the update." }; install(ctx, activity) }
+                "install" -> { requireRelease(ctx, options); require(activity != null && foreground) { "Open ANSH to install the update." }; install(ctx, activity) }
                 "status" -> Unit
                 "foreground" -> { foreground = options.optBoolean("visible") }
                 else -> error("Unknown update action.")
@@ -239,7 +239,7 @@ internal object AppUpdates {
                 save(ctx, JSONObject().put("release", candidate).put("phase", "available"))
             } else { previous.remove("error"); save(ctx, previous) }
             p.edit().putLong("checkedAt", now).remove("retryAt").putInt("failures", 0).commit()
-            if (p.getBoolean("autoDownload", true) && state(ctx).optString("phase") == "available" && eligible(ctx)) download(ctx, true)
+            if (p.getBoolean("autoDownload", false) && state(ctx).optString("phase") == "available" && eligible(ctx)) download(ctx, true)
         } catch (e: Exception) {
             val attempts = (p.getInt("failures", 0) + 1).coerceAtMost(6)
             p.edit().putInt("failures", attempts).putLong("retryAt", maxOf(p.getLong("retryAt", 0), now + TimeUnit.MINUTES.toMillis(5L shl (attempts - 1)))).commit()
@@ -340,7 +340,7 @@ internal object AppUpdates {
             s.put("phase", "awaiting_permission"); save(ctx, s)
             activity.runOnUiThread { activity.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }; return
         }
-        require(foreground) { "Return to JARVIS to continue installation." }
+        require(foreground) { "Return to ANSH to continue installation." }
         val installer = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(ctx.packageName); setSize(file(ctx).length())
