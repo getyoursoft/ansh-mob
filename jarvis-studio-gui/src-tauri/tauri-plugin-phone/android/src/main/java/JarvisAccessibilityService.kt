@@ -313,6 +313,161 @@ class JarvisAccessibilityService : AccessibilityService() {
         return Snapshot(app, out, generation, activeWindowId, SystemClock.elapsedRealtime())
     }
 
+    /** Fast snapshot preferring the visible app BEHIND ANSH's own overlay sheet when active. */
+    fun snapshotPreferOtherApp(): Snapshot {
+        val snap = snapshot()
+        if (snap.app != packageName) return snap
+        val otherRoot = try {
+            windows
+                .filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+                .sortedWith(compareByDescending<android.view.accessibility.AccessibilityWindowInfo> { it.isActive }
+                    .thenByDescending { it.isFocused })
+                .mapNotNull { it.root }
+                .firstOrNull { it.packageName?.toString().let { pkg -> !pkg.isNullOrEmpty() && pkg != packageName } }
+        } catch (_: Exception) {
+            null
+        } ?: return snap
+        val out = ArrayList<NodeRef>()
+        walk(otherRoot, out, otherRoot.windowId, "0")
+        return Snapshot(
+            otherRoot.packageName?.toString().orEmpty(),
+            out,
+            screenGeneration.get(),
+            otherRoot.windowId,
+            SystemClock.elapsedRealtime(),
+        )
+    }
+
+    /** Fast receipt resolution for instant voice controls: prefers non-ANSH app window behind
+     *  overlays and ignores harmless background generation ticks when selector & app still match. */
+    private fun resolveFast(receipt: TargetReceipt): Pair<Resolved?, ActionReceipt?> {
+        if (isDeviceLocked()) {
+            return Pair(null, ActionReceipt(false, "The phone is locked; unlock first.", "device_locked", screenGeneration.get()))
+        }
+        val snap = snapshotPreferOtherApp()
+        if (receipt.expectedApp.isNotBlank() && receipt.expectedApp != snap.app) {
+            return Pair(null, ActionReceipt(false, "The foreground app changed.", "stale_observation", snap.generation))
+        }
+        val node = (if (receipt.selector.isNotBlank()) {
+            snap.nodes.firstOrNull { it.selector == receipt.selector && (receipt.windowId < 0 || it.windowId == receipt.windowId) }
+        } else {
+            null
+        }) ?: snap.nodes.firstOrNull { it.index == receipt.index && (receipt.windowId < 0 || it.windowId == receipt.windowId) }
+            ?: return Pair(null, ActionReceipt(false, "Target moved — retry.", "stale_observation", snap.generation))
+        if (!node.enabled) {
+            return Pair(null, ActionReceipt(false, "The target is disabled.", "target_disabled", snap.generation))
+        }
+        return Pair(Resolved(snap, node), null)
+    }
+
+    /** Instant click returning immediately after ACTION_CLICK or 45 ms gesture (no 1.8 s quiescence wait). */
+    fun tapFast(receipt: TargetReceipt, done: (ActionReceipt) -> Unit) {
+        val (resolved, error) = resolveFast(receipt)
+        if (resolved == null) return done(error!!)
+        var node: AccessibilityNodeInfo? = resolved.node.handle
+        var accepted = false
+        while (node != null) {
+            if (node.isClickable && node.isEnabled) {
+                accepted = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                if (accepted) break
+            }
+            node = node.parent
+        }
+        if (accepted) {
+            return done(ActionReceipt(true, "Tapped.", "ok", screenGeneration.get()))
+        }
+        val b = resolved.node.bounds
+        if (b.width() <= 0 || b.height() <= 0) {
+            return done(ActionReceipt(false, "The target has no tappable bounds.", "action_failed", screenGeneration.get()))
+        }
+        val path = Path().apply { moveTo(b.centerX().toFloat(), b.centerY().toFloat()) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 45))
+            .build()
+        val once = java.util.concurrent.atomic.AtomicBoolean(false)
+        val ok = dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                if (once.compareAndSet(false, true)) done(ActionReceipt(true, "Tapped.", "ok", screenGeneration.get()))
+            }
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                if (once.compareAndSet(false, true)) done(ActionReceipt(false, "Gesture cancelled.", "cancelled", screenGeneration.get()))
+            }
+        }, handler)
+        if (!ok && once.compareAndSet(false, true)) {
+            done(ActionReceipt(false, "Android rejected the tap gesture.", "action_failed", screenGeneration.get()))
+        }
+    }
+
+    /** Instant text set returning immediately (no 1.8 s quiescence wait). */
+    fun setTextFast(receipt: TargetReceipt, text: String, done: (ActionReceipt) -> Unit) {
+        val (resolved, error) = resolveFast(receipt)
+        if (resolved == null) return done(error!!)
+        if (!resolved.node.editable || resolved.node.password) {
+            return done(ActionReceipt(false, "Target is not a non-password editable field.", "policy_blocked", screenGeneration.get()))
+        }
+        resolved.node.handle.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        val ok = resolved.node.handle.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        done(ActionReceipt(ok, if (ok) "Typed." else "Android rejected text input.", if (ok) "ok" else "action_failed", screenGeneration.get()))
+    }
+
+    /** Instant IME Enter/Search returning immediately (no 1.8 s quiescence wait). */
+    fun imeEnterFast(receipt: TargetReceipt, done: (ActionReceipt) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return done(ActionReceipt(false, "Keyboard Enter requires Android 11+.", "unsupported", screenGeneration.get()))
+        }
+        val (resolved, error) = resolveFast(receipt)
+        if (resolved == null) return done(error!!)
+        val node = resolved.node.handle
+        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val ok = node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        done(ActionReceipt(ok, if (ok) "Submitted." else "No keyboard Enter action.", if (ok) "ok" else "action_failed", screenGeneration.get()))
+    }
+
+    /** Instant scroll returning immediately after ACTION_SCROLL_* or 180 ms vertical swipe. */
+    fun scrollFast(direction: String, done: (ActionReceipt) -> Unit) {
+        if (isDeviceLocked()) {
+            return done(ActionReceipt(false, "The phone is locked.", "device_locked", screenGeneration.get()))
+        }
+        val snap = snapshotPreferOtherApp()
+        val action = if (direction == "up") AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        val candidate = snap.nodes
+            .filter { it.scrollable && it.bounds.width() > 0 && it.bounds.height() > 0 }
+            .maxByOrNull { it.bounds.width() * it.bounds.height() }
+        if (candidate != null && candidate.handle.performAction(action)) {
+            return done(ActionReceipt(true, "Scrolled $direction.", "ok", screenGeneration.get()))
+        }
+        val dm = resources.displayMetrics
+        val cx = dm.widthPixels / 2f
+        val (y1, y2) = if (direction == "up") (dm.heightPixels * 0.28f) to (dm.heightPixels * 0.74f)
+            else (dm.heightPixels * 0.74f) to (dm.heightPixels * 0.28f)
+        val path = Path().apply { moveTo(cx, y1); lineTo(cx, y2) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 180))
+            .build()
+        val once = java.util.concurrent.atomic.AtomicBoolean(false)
+        val ok = dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                if (once.compareAndSet(false, true)) done(ActionReceipt(true, "Scrolled $direction.", "ok", screenGeneration.get()))
+            }
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                if (once.compareAndSet(false, true)) done(ActionReceipt(false, "Scroll cancelled.", "cancelled", screenGeneration.get()))
+            }
+        }, handler)
+        if (!ok && once.compareAndSet(false, true)) {
+            done(ActionReceipt(false, "Nothing scrolled.", "action_failed", screenGeneration.get()))
+        }
+    }
+
+    /** Instant global Back / Home / Quick Settings without 1.8 s quiescence wait. */
+    fun goGlobalFast(action: Int, label: String, done: (ActionReceipt) -> Unit) {
+        val ok = performGlobalAction(action)
+        done(ActionReceipt(ok, if (ok) label else "Android rejected $label.", if (ok) "ok" else "action_failed", screenGeneration.get()))
+    }
+
     /** What [coveredScreen] read: the app's package, and its visible words, one per line. */
     data class CoveredScreen(val app: String, val text: String)
 

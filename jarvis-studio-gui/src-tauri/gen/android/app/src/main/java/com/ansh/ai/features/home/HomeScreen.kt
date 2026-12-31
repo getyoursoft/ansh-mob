@@ -28,7 +28,6 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -72,13 +71,17 @@ fun HomeScreen(
 ) {
     var prompt by remember { mutableStateOf("") }
     val greeting = remember(uiState.userName) {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val part = when (hour) {
-            in 4..11 -> "Good morning,"
-            in 12..16 -> "Good afternoon,"
-            else -> "Good evening,"
+        if (uiState.userName.isBlank() || uiState.userName.equals("Ansh", ignoreCase = true)) {
+            "How are you?"
+        } else {
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val part = when (hour) {
+                in 4..11 -> "Good morning,"
+                in 12..16 -> "Good afternoon,"
+                else -> "Good evening,"
+            }
+            "$part\n${uiState.userName}"
         }
-        "$part\n${uiState.userName}"
     }
     val isActive = voiceState.state != VoiceState.IDLE
 
@@ -124,27 +127,21 @@ fun HomeScreen(
                 Text(
                     text = greeting,
                     style = MaterialTheme.typography.displaySmall.copy(
-                        fontSize = 36.sp,
-                        lineHeight = 40.sp,
-                        letterSpacing = (-0.8).sp,
+                        fontSize = 38.sp,
+                        lineHeight = 42.sp,
+                        letterSpacing = (-0.9).sp,
                         fontWeight = FontWeight.Normal,
                     ),
                     color = MaterialTheme.colorScheme.onBackground,
                 )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "Aaj kya karna hai?",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(26.dp))
 
             AnshVoiceOrb(
                 state = voiceState.state,
                 rmsDb = voiceState.rmsDb,
-                size = 232.dp,
+                size = 238.dp,
                 onClick = {
                     onOrbTap()
                     onNavigate(AnshDestination.Voice)
@@ -241,9 +238,13 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(22.dp))
 
-            Row(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
                 Text(
                     text = "QUICK ACTIONS",
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -252,8 +253,24 @@ fun HomeScreen(
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Surface(
+                    onClick = { onNavigate(AnshDestination.Workspace) },
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Text(
+                        text = "WORKSPACE ↗",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 1.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -295,42 +312,6 @@ fun HomeScreen(
                 )
             }
             Spacer(Modifier.height(12.dp))
-            Surface(
-                onClick = { onNavigate(AnshDestination.Workspace) },
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    AnshIconBadge(icon = Icons.Rounded.Widgets, size = 40.dp, iconSize = 20.dp)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Workspace Hub",
-                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = "Deep Research, Tasks, PDF/PPT, Excel, Email & more",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Rounded.NorthEast,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(14.dp))
         }
 
         // Pill composer bar matching `01 · Home.png`

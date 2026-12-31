@@ -17,9 +17,10 @@ class AudioFocusController(
 ) {
     private val audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     @Volatile private var focusRequest: AudioFocusRequest? = null
-    @Volatile private var previousMode: Int = AudioManager.MODE_NORMAL
-    @Volatile private var modeChanged: Boolean = false
     @Volatile private var hasFocus: Boolean = false
+    @Volatile private var externalAudioActive: Boolean = false
+
+    fun isUsingExternalAudio(): Boolean = externalAudioActive
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
@@ -39,10 +40,10 @@ class AudioFocusController(
     @Suppress("DEPRECATION")
     fun acquireAndRoute(): Boolean {
         val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build(),
                 )
@@ -53,60 +54,33 @@ class AudioFocusController(
         } else {
             audioManager.requestAudioFocus(
                 focusListener,
-                AudioManager.STREAM_VOICE_CALL,
-                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
             ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         }
         hasFocus = granted
-        runCatching {
-            if (!modeChanged) {
-                previousMode = audioManager.mode
-                modeChanged = true
-            }
-            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-            val hasExternal = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+        externalAudioActive = runCatching {
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
                 it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
                     it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
                     it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
                     it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
                     it.type == AudioDeviceInfo.TYPE_USB_HEADSET
             }
-            if (!hasExternal) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val speaker = audioManager.availableCommunicationDevices.firstOrNull {
-                        it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-                    }
-                    if (speaker != null) audioManager.setCommunicationDevice(speaker)
-                } else {
-                    @Suppress("DEPRECATION")
-                    audioManager.isSpeakerphoneOn = true
-                }
-            }
-        }
+        }.getOrDefault(false)
         return granted
     }
 
-    @Suppress("DEPRECATION")
     fun release() {
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                audioManager.clearCommunicationDevice()
-            } else {
-                @Suppress("DEPRECATION")
-                audioManager.isSpeakerphoneOn = false
-            }
-            if (modeChanged) {
-                audioManager.mode = previousMode
-                modeChanged = false
-            }
-        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
             focusRequest = null
         } else {
+            @Suppress("DEPRECATION")
             audioManager.abandonAudioFocus(focusListener)
         }
         hasFocus = false
+        externalAudioActive = false
     }
 
     fun isFocusHeld(): Boolean = hasFocus

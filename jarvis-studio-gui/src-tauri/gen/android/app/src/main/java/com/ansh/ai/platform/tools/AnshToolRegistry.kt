@@ -193,8 +193,8 @@ object AnshToolRegistry {
                             "YouTube pe '$q' search khol diya. Video auto-play ke liye Settings → Accessibility → ANSH on karo.",
                         )
                     }
-                    kotlinx.coroutines.delay(1_100L)
-                    val tapRaw = AnshNativeFacade.tapFirstYouTubeVideo(q, 6_500L)
+                    kotlinx.coroutines.delay(400L)
+                    val tapRaw = AnshNativeFacade.tapFirstYouTubeVideo(q, 5_500L)
                     val tapObj = runCatching { JSONObject(tapRaw) }.getOrNull()
                     ToolResult(
                         tapObj?.optBoolean("ok", false) ?: true,

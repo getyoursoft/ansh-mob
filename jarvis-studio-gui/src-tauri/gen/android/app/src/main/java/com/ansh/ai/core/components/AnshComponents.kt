@@ -128,6 +128,7 @@ fun AnshBrandHeader(
     centerBadge: String? = null,
     centerBadgeActive: Boolean = false,
     onCenterBadgeClick: (() -> Unit)? = null,
+    showLogo: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
@@ -143,11 +144,13 @@ fun AnshBrandHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            AnshDotMatrixLogo(size = 24.dp)
+            if (showLogo) {
+                AnshDotMatrixLogo(size = 24.dp)
+            }
             Text(
                 text = "ANSH",
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     letterSpacing = 2.6.sp,
                 ),
                 color = MaterialTheme.colorScheme.onBackground,

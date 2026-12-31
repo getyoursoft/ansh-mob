@@ -360,9 +360,14 @@ class VoiceSessionManager(
         reason: String,
     ) {
         if (sessionSeq.get() != gen || userStopped.get()) return
-        // First retry the same model once with minimal setup (drops optional tools/transcriptions)
-        // in case a model rejects extra setup fields with 1007/1008.
-        if (!useMinimalSetup) {
+        // Only strip optional setup fields on explicit server rejection (1007/1008/invalid arg),
+        // NEVER on network timeout — otherwise tools and live transcripts silently disappear!
+        val schemaRejected = reason.contains("1007") ||
+            reason.contains("1008") ||
+            reason.contains("invalid", ignoreCase = true) ||
+            reason.contains("unsupported", ignoreCase = true) ||
+            reason.contains("unknown field", ignoreCase = true)
+        if (schemaRejected && !useMinimalSetup) {
             useMinimalSetup = true
             scope.launch { openSessionAttempt(key, voice, language, isRecovery = false) }
             return
@@ -605,10 +610,17 @@ class VoiceSessionManager(
             onMeter = { level -> _snapshot.update { it.copy(rmsDb = level) } },
             onError = { err -> failSession(gen, err) },
             onFrame = { frame ->
-                if (frame.isSpeech) sttEngine.onSpeechOnset(frame.timestampMs)
                 val speaking = ttsEngine.isPlaying() || _snapshot.value.state == VoiceState.SPEAKING
-                if (bargeInController.onCaptureFrame(frame, speaking)) {
+                val headphones = focusController.isUsingExternalAudio()
+                if (frame.isSpeech && (!speaking || headphones || frame.rms >= SPEAKER_ECHO_GATE_RMS)) {
+                    sttEngine.onSpeechOnset(frame.timestampMs)
+                }
+                if (bargeInController.onCaptureFrame(frame, speaking, usingHeadphones = headphones)) {
                     triggerBargeInCut(gen, "Barge-in detected — listening")
+                }
+                // Speakerphone echo gate: never feed ANSH's own voice back to Gemini Live server VAD.
+                if (speaking && !headphones && frame.rms < SPEAKER_ECHO_GATE_RMS) {
+                    return@start true
                 }
                 val b64 = Base64.encodeToString(frame.bytes, Base64.NO_WRAP)
                 val packet = JSONObject()
@@ -754,5 +766,6 @@ class VoiceSessionManager(
         private const val SETUP_TIMEOUT_MS = 7_000L
         private const val MAX_RECONNECTS = 3
         private const val MAX_CONTINUITY_TURNS = 8
+        private const val SPEAKER_ECHO_GATE_RMS = 2_000.0
     }
 }

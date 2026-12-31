@@ -437,39 +437,7 @@ fun AutomationScreen(
                 }
             }
 
-            // Phase 2: Now Playing (MediaSessionManager), Smart Notifications & Message/Call Preview
-            item(key = "now-playing-card") {
-                NowPlayingCard(
-                    nowPlaying = uiState.nowPlaying,
-                    notificationAccessEnabled = uiState.permissions.notificationListener,
-                    onRefresh = onRefreshMediaAndAlerts,
-                    onMediaAction = onRunTool,
-                    onOpenNotificationAccess = onOpenNotificationListener,
-                )
-            }
-
-            item(key = "smart-notifications-card") {
-                NotificationIntelligenceCard(
-                    notifications = uiState.activeNotifications,
-                    accessEnabled = uiState.permissions.notificationListener,
-                    onRefresh = onRefreshMediaAndAlerts,
-                    onOpenAccess = onOpenNotificationListener,
-                    onAct = onActNotification,
-                    onReply = onReplyNotification,
-                )
-            }
-
-            item(key = "messaging-preview-card") {
-                QuickMessagingPreviewCard(
-                    candidates = uiState.contactCandidates,
-                    lookupMessage = uiState.contactLookupMessage,
-                    onResolve = onResolveContact,
-                    onSendApproved = onSendApprovedComm,
-                    onClearCandidates = onClearContactCandidates,
-                )
-            }
-
-            // Local controls chip + toggle for secondary real permissions/tools
+            // Local controls chip + toggle for secondary real permissions/tools (keeps `09 · Automation.png` crisp above the fold)
             item(key = "local-chip") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -514,7 +482,30 @@ fun AutomationScreen(
 
             item(key = "more-tools") {
                 AnimatedVisibility(visible = moreOpen) {
-                    AnshSurfaceCard(contentPadding = 14.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        NowPlayingCard(
+                            nowPlaying = uiState.nowPlaying,
+                            notificationAccessEnabled = uiState.permissions.notificationListener,
+                            onRefresh = onRefreshMediaAndAlerts,
+                            onMediaAction = onRunTool,
+                            onOpenNotificationAccess = onOpenNotificationListener,
+                        )
+                        NotificationIntelligenceCard(
+                            notifications = uiState.activeNotifications,
+                            accessEnabled = uiState.permissions.notificationListener,
+                            onRefresh = onRefreshMediaAndAlerts,
+                            onOpenAccess = onOpenNotificationListener,
+                            onAct = onActNotification,
+                            onReply = onReplyNotification,
+                        )
+                        QuickMessagingPreviewCard(
+                            candidates = uiState.contactCandidates,
+                            lookupMessage = uiState.contactLookupMessage,
+                            onResolve = onResolveContact,
+                            onSendApproved = onSendApprovedComm,
+                            onClearCandidates = onClearContactCandidates,
+                        )
+                        AnshSurfaceCard(contentPadding = 14.dp) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -554,6 +545,7 @@ fun AutomationScreen(
                             Spacer(Modifier.height(4.dp))
                             Text(uiState.screenSummaryText, style = MaterialTheme.typography.bodySmall)
                         }
+                    }
                     }
                 }
             }

@@ -3,7 +3,9 @@ package com.ansh.ai.platform.voice
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -25,8 +27,10 @@ class StreamingTtsEngine(
     private var playbackJob: Job? = null
     private var queue: Channel<ByteArray>? = null
     private val playingNow = AtomicBoolean(false)
+    // Estimated wall-clock ms when hardware ring buffer finishes emitting written 24 kHz PCM16 audio.
+    private val audioEndsAtMs = AtomicLong(0L)
 
-    fun isPlaying(): Boolean = playingNow.get()
+    fun isPlaying(): Boolean = playingNow.get() || SystemClock.elapsedRealtime() < audioEndsAtMs.get()
 
     fun prepare(sessionGuard: () -> Boolean) {
         release()
@@ -37,8 +41,9 @@ class StreamingTtsEngine(
         ).coerceAtLeast(OUTPUT_SAMPLE_RATE / 4)
         val bufferBytes = (minBuf * 3).coerceAtLeast((OUTPUT_SAMPLE_RATE * 3) / 5)
 
+        // Full-band crystal-clear speaker / Bluetooth A2DP playback (avoids tinny call DSP / narrowband SCO).
         val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
         val format = AudioFormat.Builder()
@@ -73,6 +78,10 @@ class StreamingTtsEngine(
                         activeTrack.write(pcm, offset, pcm.size - offset, AudioTrack.WRITE_BLOCKING)
                     }.getOrDefault(-1)
                     if (written <= 0) break
+                    // 24 kHz * 2 bytes = 48 bytes per ms
+                    val now = SystemClock.elapsedRealtime()
+                    val chunkMs = (written * 1000L / BYTES_PER_SECOND).coerceAtLeast(1L)
+                    audioEndsAtMs.updateAndGet { prev -> maxOf(prev, now) + chunkMs }
                     offset += written
                 }
                 if (ch.isEmpty) playingNow.set(false)
@@ -102,6 +111,7 @@ class StreamingTtsEngine(
                 t.play()
             }
         }
+        audioEndsAtMs.set(0L)
         playingNow.set(false)
     }
 
@@ -112,6 +122,7 @@ class StreamingTtsEngine(
     }
 
     fun release() {
+        audioEndsAtMs.set(0L)
         playingNow.set(false)
         playbackJob?.cancel()
         playbackJob = null
@@ -129,5 +140,6 @@ class StreamingTtsEngine(
 
     companion object {
         const val OUTPUT_SAMPLE_RATE = 24_000
+        private const val BYTES_PER_SECOND = OUTPUT_SAMPLE_RATE * 2L
     }
 }

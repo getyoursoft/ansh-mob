@@ -1,0 +1,14 @@
+{
+  "versionName": "1.2.2",
+  "title": "ANSH 1.2.2",
+  "features": [
+    { "id": "voice-media-clarity-v122", "title": "Full-band USAGE_MEDIA Gemini Live voice with hardware tail tracking, speaker echo gating & smart barge-in" },
+    { "id": "fast-a11y-control-v122", "title": "Instant Accessibility phone control (tapFast, setTextFast, imeEnterFast, scrollFast & overlay-aware targeting)" },
+    { "id": "figma-exact-ui-v122", "title": "Aligned Home, Voice, Automation & Header layouts cleanly with the updated Figma PNG references" }
+  ],
+  "fixes": [
+    { "id": "fix-self-interrupt-v122", "title": "Fixed ANSH cutting itself off on speakerphone and clipping sentence endings during Gemini Live replies" },
+    { "id": "fix-stale-control-v122", "title": "Fixed 1.8 s quiescence lag and stale_observation tap failures on animated apps and behind ANSH overlay" },
+    { "id": "fix-minimal-setup-drop-v122", "title": "Prevented network timeouts from silently stripping phone control tools and live transcripts" }
+  ]
+}

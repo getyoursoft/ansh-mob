@@ -21,8 +21,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
@@ -127,43 +125,30 @@ fun VoiceScreen(
                 }
             }
             AnshBrandPill(active = active, label = if (active) "MIC ACTIVE" else "GEMINI LIVE")
-            if (active) {
+            val nextLang = when (uiState.speechLanguage) {
+                SpeechLanguage.HINGLISH -> SpeechLanguage.ENGLISH_IN
+                SpeechLanguage.ENGLISH_IN -> SpeechLanguage.HINDI
+                else -> SpeechLanguage.HINGLISH
+            }
+            Surface(
+                onClick = { onSelectLanguage(nextLang) },
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
                 Text(
-                    text = voiceState.activeVoice.uppercase(Locale.US),
+                    text = when (uiState.speechLanguage) {
+                        SpeechLanguage.HINGLISH -> "HINGLISH"
+                        SpeechLanguage.HINDI -> "HINDI"
+                        else -> "ENGLISH"
+                    },
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = FontFamily.Monospace,
-                        letterSpacing = 1.2.sp,
+                        letterSpacing = 1.sp,
                     ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                 )
-            } else {
-                Surface(
-                    onClick = onTestVoice,
-                    shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                            contentDescription = "Test Gemini Live voice",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = "TEST",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                letterSpacing = 1.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
             }
         }
 
@@ -171,59 +156,14 @@ fun VoiceScreen(
             AnshKicker("Live voice")
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Bol ke dekho.",
+                text = "Hello!",
                 style = MaterialTheme.typography.displaySmall.copy(
-                    fontSize = 36.sp,
-                    letterSpacing = (-0.8).sp,
+                    fontSize = 38.sp,
+                    letterSpacing = (-0.9).sp,
                     fontWeight = FontWeight.Normal,
                 ),
                 color = MaterialTheme.colorScheme.onBackground,
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Speak naturally. Hinglish bhi chalega.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    SpeechLanguage.HINGLISH to "Hinglish",
-                    SpeechLanguage.ENGLISH_IN to "English",
-                    SpeechLanguage.HINDI to "हिन्दी",
-                ).forEach { (lang, label) ->
-                    val selected = uiState.speechLanguage == lang
-                    Surface(
-                        onClick = { onSelectLanguage(lang) },
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(
-                            1.dp,
-                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
-                        ),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            if (selected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                            }
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
         }
 
         Spacer(Modifier.weight(1f))
@@ -231,7 +171,7 @@ fun VoiceScreen(
         AnshVoiceOrb(
             state = voiceState.state,
             rmsDb = voiceState.rmsDb,
-            size = 224.dp,
+            size = 238.dp,
             onClick = onToggleListen,
         )
 
@@ -367,21 +307,6 @@ fun VoiceScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            val m = voiceState.metrics
-            if (m.sttMs > 0L || m.llmMs > 0L || m.ttsStartMs > 0L || m.bargeInCount > 0 || m.reconnectCount > 0) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = buildString {
-                        if (m.vadToSttMs > 0L) append("STT ${m.vadToSttMs}ms  ")
-                        if (m.llmMs > 0L) append("LLM ${m.llmMs}ms  ")
-                        if (m.ttsStartMs > 0L) append("TTFA ${m.ttsStartMs}ms  ")
-                        if (m.bargeInCount > 0) append("Cut×${m.bargeInCount}(${m.bargeInStopMs}ms)  ")
-                        if (m.reconnectCount > 0) append("Rec×${m.reconnectCount}")
-                    }.trim(),
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                )
-            }
         }
 
         Spacer(Modifier.height(16.dp))

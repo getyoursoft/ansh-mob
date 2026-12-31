@@ -465,7 +465,7 @@ object AnshNativeFacade {
 
         val maxAttempts = 2
         repeat(maxAttempts) { attempt ->
-            val snap = svc.snapshot()
+            val snap = svc.snapshotPreferOtherApp()
             // If user asks plain "play" while inside YouTube search results with no Play button, play first video.
             val best = snap.nodes
                 .filter { !it.password && it.enabled && it.bounds.width() > 0 && it.bounds.height() > 0 }
@@ -505,7 +505,7 @@ object AnshNativeFacade {
             var ok = false
             var code = ""
             var summary = "Tapped $label."
-            svc.tapIndex(
+            svc.tapFast(
                 JarvisAccessibilityService.TargetReceipt(
                     index = best.index,
                     generation = snap.generation,
@@ -519,11 +519,11 @@ object AnshNativeFacade {
                 summary = if (receipt.ok) "Tapped $label." else receipt.summary
                 latch.countDown()
             }
-            latch.await(timeoutMs.coerceIn(1_500L, 8_000L), java.util.concurrent.TimeUnit.MILLISECONDS)
+            latch.await(timeoutMs.coerceIn(1_200L, 4_000L), java.util.concurrent.TimeUnit.MILLISECONDS)
             if (ok || code != "stale_observation" || attempt == maxAttempts - 1) {
                 return JSONObject().put("ok", ok).put("summary", summary).toString()
             }
-            Thread.sleep(220L)
+            Thread.sleep(100L)
         }
         return JSONObject().put("ok", false).put("summary", "Tap did not complete — try again.").toString()
     }
@@ -540,7 +540,7 @@ object AnshNativeFacade {
         val screenH = svc.resources.displayMetrics.heightPixels
 
         while (android.os.SystemClock.elapsedRealtime() < deadline) {
-            val snap = svc.snapshot()
+            val snap = svc.snapshotPreferOtherApp()
             if (snap.app == "com.google.android.youtube") {
                 val candidate = snap.nodes
                     .filter { n ->
@@ -576,7 +576,7 @@ object AnshNativeFacade {
                     var ok = false
                     var code = ""
                     var summary = "Playing: $title"
-                    svc.tapIndex(
+                    svc.tapFast(
                         JarvisAccessibilityService.TargetReceipt(
                             index = candidate.index,
                             generation = snap.generation,
@@ -590,23 +590,23 @@ object AnshNativeFacade {
                         summary = if (r.ok) "Playing: $title" else r.summary
                         latch.countDown()
                     }
-                    latch.await(4_500L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    latch.await(2_500L, java.util.concurrent.TimeUnit.MILLISECONDS)
                     if (ok) return JSONObject().put("ok", true).put("summary", summary).toString()
                     if (code != "stale_observation") {
                         return JSONObject().put("ok", false).put("summary", summary).toString()
                     }
                 }
             }
-            Thread.sleep(350L)
+            Thread.sleep(160L)
         }
         return JSONObject().put("ok", false).put("summary", "YouTube search khol diya, par video auto-tap nahi ho paya.").toString()
     }
 
     /** Types [text] into the focused or first editable non-password field, optionally submitting Enter/Search. */
-    fun typeIntoScreenField(text: String, submitEnter: Boolean = true, timeoutMs: Long = 5_000L): String {
+    fun typeIntoScreenField(text: String, submitEnter: Boolean = true, timeoutMs: Long = 3_000L): String {
         val svc = JarvisAccessibilityService.instance
             ?: return JSONObject().put("ok", false).put("summary", "Enable Accessibility service first.").toString()
-        val snap = svc.snapshot()
+        val snap = svc.snapshotPreferOtherApp()
         val field = snap.nodes.firstOrNull { !it.password && it.editable && it.focused && it.enabled }
             ?: snap.nodes.firstOrNull { !it.password && it.editable && it.enabled }
             ?: return JSONObject().put("ok", false).put("summary", "No editable search/text box is open on screen.").toString()
@@ -621,20 +621,20 @@ object AnshNativeFacade {
         val latch = java.util.concurrent.CountDownLatch(1)
         var ok = false
         var summary = "Typed text."
-        svc.setTextIndex(receipt, text) { r ->
+        svc.setTextFast(receipt, text) { r ->
             ok = r.ok
             summary = if (r.ok) "Typed '$text'." else r.summary
             latch.countDown()
         }
-        latch.await(timeoutMs.coerceIn(1_500L, 8_000L), java.util.concurrent.TimeUnit.MILLISECONDS)
+        latch.await(timeoutMs.coerceIn(1_000L, 4_000L), java.util.concurrent.TimeUnit.MILLISECONDS)
         if (ok && submitEnter && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-            Thread.sleep(160L)
-            val fresh = svc.snapshot()
+            Thread.sleep(90L)
+            val fresh = svc.snapshotPreferOtherApp()
             val freshField = fresh.nodes.firstOrNull { !it.password && it.editable && it.focused }
                 ?: fresh.nodes.firstOrNull { !it.password && it.editable }
             if (freshField != null) {
                 val enterLatch = java.util.concurrent.CountDownLatch(1)
-                svc.imeEnter(
+                svc.imeEnterFast(
                     JarvisAccessibilityService.TargetReceipt(
                         index = freshField.index,
                         generation = fresh.generation,
@@ -643,7 +643,7 @@ object AnshNativeFacade {
                         windowId = freshField.windowId,
                     ),
                 ) { enterLatch.countDown() }
-                enterLatch.await(2_500L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                enterLatch.await(1_500L, java.util.concurrent.TimeUnit.MILLISECONDS)
                 summary = "Searched '$text'."
             }
         }
@@ -651,24 +651,24 @@ object AnshNativeFacade {
     }
 
     /** Scrolls the active screen `"down"` or `"up"`. */
-    fun scrollScreen(direction: String, timeoutMs: Long = 4_500L): String {
+    fun scrollScreen(direction: String, timeoutMs: Long = 2_500L): String {
         val svc = JarvisAccessibilityService.instance
             ?: return JSONObject().put("ok", false).put("summary", "Enable Accessibility service first.").toString()
         val dir = if (direction.equals("up", ignoreCase = true)) "up" else "down"
         val latch = java.util.concurrent.CountDownLatch(1)
         var ok = false
         var summary = "Scrolled $dir."
-        svc.scrollDir(dir) { r ->
+        svc.scrollFast(dir) { r ->
             ok = r.ok
             summary = r.summary
             latch.countDown()
         }
-        latch.await(timeoutMs.coerceIn(1_500L, 7_000L), java.util.concurrent.TimeUnit.MILLISECONDS)
+        latch.await(timeoutMs.coerceIn(1_000L, 4_000L), java.util.concurrent.TimeUnit.MILLISECONDS)
         return JSONObject().put("ok", ok).put("summary", summary).toString()
     }
 
-    /** Triggers system Back or Home navigation via Accessibility global action. */
-    fun navigateGlobal(action: String, timeoutMs: Long = 4_000L): String {
+    /** Triggers system Back or Home navigation instantly via Accessibility global action. */
+    fun navigateGlobal(action: String, timeoutMs: Long = 2_000L): String {
         val svc = JarvisAccessibilityService.instance
             ?: return JSONObject().put("ok", false).put("summary", "Enable Accessibility service first.").toString()
         val latch = java.util.concurrent.CountDownLatch(1)
@@ -680,16 +680,16 @@ object AnshNativeFacade {
             latch.countDown()
         }
         when (action.lowercase()) {
-            "home" -> svc.goHome(cb)
-            "quick_settings" -> svc.openQuickSettings(cb)
-            else -> svc.goBack(cb)
+            "home" -> svc.goGlobalFast(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME, "Home", cb)
+            "quick_settings" -> svc.goGlobalFast(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS, "Quick settings", cb)
+            else -> svc.goGlobalFast(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK, "Back", cb)
         }
-        latch.await(timeoutMs.coerceIn(1_500L, 6_000L), java.util.concurrent.TimeUnit.MILLISECONDS)
+        latch.await(timeoutMs.coerceIn(800L, 3_000L), java.util.concurrent.TimeUnit.MILLISECONDS)
         return JSONObject().put("ok", ok).put("summary", summary.ifBlank { "Done." }).toString()
     }
 
     /** Captures a live screenshot via Android 11+ Accessibility takeScreenshot (retries once on rate limit). */
-    fun captureScreenForVisionBase64(timeoutMs: Long = 5_000L): String? {
+    fun captureScreenForVisionBase64(timeoutMs: Long = 4_000L): String? {
         val svc = JarvisAccessibilityService.instance ?: return null
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return null
         repeat(2) { attempt ->
@@ -699,9 +699,9 @@ object AnshNativeFacade {
                 result = b64
                 latch.countDown()
             }
-            latch.await(timeoutMs.coerceIn(1_500L, 7_000L), java.util.concurrent.TimeUnit.MILLISECONDS)
+            latch.await(timeoutMs.coerceIn(1_200L, 5_000L), java.util.concurrent.TimeUnit.MILLISECONDS)
             if (!result.isNullOrBlank()) return result
-            if (attempt == 0) Thread.sleep(1_050L)
+            if (attempt == 0) Thread.sleep(650L)
         }
         return null
     }
