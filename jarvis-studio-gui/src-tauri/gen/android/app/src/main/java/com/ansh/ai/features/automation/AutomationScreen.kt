@@ -93,6 +93,7 @@ fun AutomationScreen(
     onOpenNotificationListener: () -> Unit,
     onOpenDefaultAssistant: () -> Unit = {},
     onTryAssistOverlay: () -> Unit = {},
+    onOpenStandby: () -> Unit = {},
     onOpenBatterySettings: () -> Unit = {},
     onRefreshMediaAndAlerts: () -> Unit = {},
     onActNotification: (String, String) -> Unit = { _, _ -> },
@@ -533,6 +534,7 @@ fun AutomationScreen(
                             }
                             OutlinedButton(onClick = onOpenBatterySettings) { Text("Battery Unrestricted") }
                             OutlinedButton(onClick = onTryAssistOverlay) { Text("Test Overlay") }
+                            OutlinedButton(onClick = onOpenStandby) { Text("Standby Mode") }
                             if (uiState.permissions.wakeWordRunning) {
                                 OutlinedButton(onClick = onStopWakeWord) { Text("Stop Wake-word") }
                             }

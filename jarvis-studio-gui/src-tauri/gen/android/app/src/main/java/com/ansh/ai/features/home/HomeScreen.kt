@@ -25,7 +25,6 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Nightlight
 import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Timer
@@ -89,40 +88,23 @@ fun HomeScreen(
             .imePadding(),
     ) {
         AnshBrandHeader(
-            centerBadge = if (isActive) voiceState.state.label else "ONLINE",
+            centerBadge = if (isActive) voiceState.state.label else null,
             centerBadgeActive = isActive,
             onCenterBadgeClick = { onNavigate(AnshDestination.Standby) },
             trailing = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        IconButton(onClick = { onNavigate(AnshDestination.Standby) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Nightlight,
-                                contentDescription = "Standby mode",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        IconButton(onClick = { onNavigate(AnshDestination.Settings) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = "Settings",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.size(42.dp),
+                ) {
+                    IconButton(onClick = { onNavigate(AnshDestination.Settings) }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Settings",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
             },
@@ -162,7 +144,7 @@ fun HomeScreen(
             AnshVoiceOrb(
                 state = voiceState.state,
                 rmsDb = voiceState.rmsDb,
-                size = 216.dp,
+                size = 232.dp,
                 onClick = {
                     onOrbTap()
                     onNavigate(AnshDestination.Voice)

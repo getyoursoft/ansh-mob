@@ -17,7 +17,9 @@ object LocalToolRouter {
 
     fun match(raw: String): MatchedTool? {
         val text = raw.trim().lowercase()
-        if (text.isEmpty() || text.length > 90) return null
+            .replace(Regex("\\b(u\\s+tube|utube|you\\s+tube)\\b"), "youtube")
+            .replace(Regex("\\s+"), " ")
+        if (text.isEmpty() || text.length > 140) return null
 
         // Flashlight / Torch (English, Roman Hinglish & Devanagari)
         if (Regex("\\b(torch|flashlight|flash)\\b|टॉर्च|फ्लैश").containsMatchIn(text)) {
@@ -138,21 +140,38 @@ object LocalToolRouter {
             }
         }
 
-        // YouTube direct search ("youtube pe lofi search karo", "search cats on youtube")
+        // YouTube open + search / auto-play ("open youtube and search kesariya and play", "play kesariya on youtube")
+        Regex("(?:open\\s+youtube|youtube\\s+kholo)(?:\\s+(?:and|aur|phir|then))?\\s+(?:search|play|bajao|chalao|lagao)\\s+(.+)$").find(text)?.let { m ->
+            val tail = m.groupValues[1].trim()
+            val wantsPlay = text.contains("play") || text.contains("bajao") || text.contains("chalao") || text.contains("lagao")
+            val q = tail
+                .replace(Regex("\\b(and|aur|phir|then|search|karo|play|bajao|chalao|lagao|song|please)\\b"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            if (q.length >= 2) return MatchedTool(if (wantsPlay) "youtube_play" else "youtube_search", query = q)
+        }
+        Regex("^(?:play|bajao|chalao)\\s+(.+?)\\s+(?:on|in|pe|par)\\s+(?:youtube|yt)$").find(text)?.let { m ->
+            return MatchedTool("youtube_play", query = m.groupValues[1].trim())
+        }
         Regex("(?:youtube|yt)\\s+(?:pe|par|me|mein|on)\\s+(.+)$").find(text)?.let { m ->
-            val q = m.groupValues[1]
-                .replace(Regex("\\s+(?:search karo|search|chalao|lagao|dikhao|play karo|karo)$"), "")
+            val rawTail = m.groupValues[1].trim()
+            val wantsPlay = Regex("\\b(play|bajao|chalao|lagao)\\b").containsMatchIn(rawTail)
+            val q = rawTail
+                .replace(Regex("\\s+(?:search karo|search|chalao|lagao|dikhao|play karo|play|bajao|karo)$"), "")
                 .trim()
             if (q.length >= 2 && q !in setOf("kholo", "open", "khol", "khol do", "band")) {
-                return MatchedTool("youtube_search", query = q)
+                return MatchedTool(if (wantsPlay) "youtube_play" else "youtube_search", query = q)
             }
         }
         Regex("^search\\s+(.+?)\\s+(?:on|in)\\s+(?:youtube|yt)$").find(text)?.let { m ->
             return MatchedTool("youtube_search", query = m.groupValues[1].trim())
         }
+        if (Regex("\\b(first video|pehla video|play video|first song)\\b").containsMatchIn(text)) {
+            return MatchedTool("youtube_play", query = "")
+        }
 
-        // Live screen vision ("meri screen dekho", "see my screen", "screen pe kya hai")
-        if (Regex("\\b(see my screen|read my screen|what'?s on my screen|meri screen dekho|screen dekho|screen pe kya)\\b").containsMatchIn(text)) {
+        // Live screen vision ("meri screen dekho", "phone ki screen dekho", "see my screen")
+        if (Regex("\\b(see my screen|read my screen|what'?s on my screen|what is on my screen|meri screen dekho|phone ki screen|screen dekho|screen pe kya|screen par kya|explain screen)\\b").containsMatchIn(text)) {
             return MatchedTool("see_screen", query = raw.trim())
         }
 
@@ -167,13 +186,13 @@ object LocalToolRouter {
         if (Regex("^(home|go home|home screen|home jao)$").matches(text)) return MatchedTool("screen_home")
 
         // Common app buttons (anchored so normal sentences containing "save"/"share" never misfire!)
-        Regex("^(?:please\\s+)?(like|share|comment|subscribe|dislike|follow|skip|skip ad|save)(?:\\s+(?:karo|kar do|button|dabao|daba do|click|tap|press))?$").find(text)?.let { m ->
+        Regex("^(?:please\\s+)?(like|share|comment|subscribe|dislike|follow|skip|skip ad|save|close|dismiss)(?:\\s+(?:button|karo|kar do|dabao|daba do|click|tap|press|pe click karo))?$").find(text)?.let { m ->
             return MatchedTool("screen_tap", query = m.groupValues[1].trim())
         }
-        Regex("^(?:tap|click|press)\\s+([a-z0-9 ._-]{2,32})$").find(text)?.let { m ->
+        Regex("^(?:tap|click|press)(?:\\s+on)?\\s+([a-z0-9 ._-]{2,40})$").find(text)?.let { m ->
             return MatchedTool("screen_tap", query = m.groupValues[1].trim())
         }
-        Regex("^([a-z0-9 ._-]{2,32})\\s+(?:dabao|daba do|click karo|tap karo)$").find(text)?.let { m ->
+        Regex("^([a-z0-9 ._-]{2,40})\\s+(?:pe click karo|par click karo|dabao|daba do|click karo|tap karo)$").find(text)?.let { m ->
             return MatchedTool("screen_tap", query = m.groupValues[1].trim())
         }
 

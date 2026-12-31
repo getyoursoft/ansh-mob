@@ -23,7 +23,7 @@ class SpeechRecognitionEngine {
             firstChunkRecorded = true
             lastVadToSttMs = (SystemClock.elapsedRealtime() - turnSpeechStartMs).coerceAtLeast(1L)
         }
-        buf.append(chunk)
+        appendTranscriptChunkSmart(buf, chunk)
         return buf.toString().trim()
     }
 

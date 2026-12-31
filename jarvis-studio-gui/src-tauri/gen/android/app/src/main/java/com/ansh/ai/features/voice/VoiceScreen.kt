@@ -1,5 +1,8 @@
 package com.ansh.ai.features.voice
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,6 +50,7 @@ import com.ansh.ai.core.components.AnshBrandPill
 import com.ansh.ai.core.components.AnshKicker
 import com.ansh.ai.core.components.AnshSurfaceCard
 import com.ansh.ai.core.components.AnshVoiceOrb
+import com.ansh.ai.core.components.SmoothLiveTranscript
 import com.ansh.ai.core.theme.AnshError
 import com.ansh.ai.core.theme.AnshErrorBorderDark
 import com.ansh.ai.core.theme.AnshErrorContainerDark
@@ -122,15 +126,45 @@ fun VoiceScreen(
                     )
                 }
             }
-            AnshBrandPill(active = active, label = if (active) "LIVE ACTIVE" else "GEMINI LIVE")
-            Text(
-                text = voiceState.activeVoice.uppercase(Locale.US),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 1.2.sp,
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            AnshBrandPill(active = active, label = if (active) "MIC ACTIVE" else "GEMINI LIVE")
+            if (active) {
+                Text(
+                    text = voiceState.activeVoice.uppercase(Locale.US),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.2.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Surface(
+                    onClick = onTestVoice,
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = "Test Gemini Live voice",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "TEST",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                letterSpacing = 1.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
         }
 
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -270,20 +304,39 @@ fun VoiceScreen(
 
         Spacer(Modifier.weight(1f))
 
-        // Live transcript card matching `02 · Voice.png`
-        val displayQuote = when {
-            voiceState.partialTranscript.isNotBlank() -> "“${voiceState.partialTranscript}”"
-            voiceState.lastSpokenReply.isNotBlank() -> "“${voiceState.lastSpokenReply}”"
-            else -> uiState.messages.lastOrNull()?.let { "“${it.content}”" } ?: "“Kal subah 7 baje alarm laga do.”"
+        // Smooth live transcript card matching `02 · Voice.png`
+        val isStreamingUser = voiceState.state == VoiceState.LISTENING && voiceState.partialTranscript.isNotBlank()
+        val isStreamingReply = voiceState.state == VoiceState.SPEAKING && voiceState.lastSpokenReply.isNotBlank()
+        val transcriptKey = when {
+            isStreamingUser -> "user"
+            isStreamingReply -> "reply"
+            voiceState.partialTranscript.isNotBlank() -> "user_done"
+            voiceState.lastSpokenReply.isNotBlank() -> "reply_done"
+            else -> "idle"
         }
-        AnshSurfaceCard {
+        val displayQuote = when {
+            isStreamingUser -> voiceState.partialTranscript
+            isStreamingReply -> voiceState.lastSpokenReply
+            voiceState.partialTranscript.isNotBlank() -> voiceState.partialTranscript
+            voiceState.lastSpokenReply.isNotBlank() -> voiceState.lastSpokenReply
+            else -> uiState.messages.lastOrNull()?.content ?: "“Kal subah 7 baje alarm laga do.”"
+        }
+        AnshSurfaceCard(
+            modifier = Modifier.animateContentSize(
+                animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+            ),
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "LIVE TRANSCRIPT",
+                    text = when {
+                        isStreamingUser -> "YOU · LIVE"
+                        isStreamingReply -> "ANSH · LIVE"
+                        else -> "LIVE TRANSCRIPT"
+                    },
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = FontFamily.Monospace,
                         letterSpacing = 1.2.sp,
@@ -297,12 +350,16 @@ fun VoiceScreen(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Text(
+            SmoothLiveTranscript(
                 text = displayQuote,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Normal),
+                sourceKey = transcriptKey,
+                isStreaming = isStreamingUser || isStreamingReply,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Normal,
+                    lineHeight = 24.sp,
+                ),
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
+                maxHeight = 104.dp,
             )
             Spacer(Modifier.height(8.dp))
             Text(
@@ -329,12 +386,12 @@ fun VoiceScreen(
 
         Spacer(Modifier.height(16.dp))
 
-        // 3-pill bottom row: Mute / Stop (or Speak) / Test TTS
+        // 2 balanced full-width bottom pills matching `02 · Voice.png`: Mute / Stop (or Speak)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Surface(
                 onClick = onToggleMute,
@@ -343,7 +400,7 @@ fun VoiceScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp),
+                    .height(50.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -355,7 +412,7 @@ fun VoiceScreen(
                         modifier = Modifier.size(18.dp),
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(if (voiceState.isMuted) "Unmute" else "Mute", style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -367,7 +424,7 @@ fun VoiceScreen(
                 border = BorderStroke(1.dp, if (active) AnshErrorBorderDark else Color.Transparent),
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp),
+                    .height(50.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -379,36 +436,12 @@ fun VoiceScreen(
                         modifier = Modifier.size(18.dp),
                         tint = if (active) AnshError else MaterialTheme.colorScheme.onPrimary,
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = if (active) "Stop" else "Speak",
                         style = MaterialTheme.typography.labelLarge,
                         color = if (active) AnshError else MaterialTheme.colorScheme.onPrimary,
                     )
-                }
-            }
-
-            Surface(
-                onClick = onTestVoice,
-                shape = RoundedCornerShape(999.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Test Live", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
             }
         }

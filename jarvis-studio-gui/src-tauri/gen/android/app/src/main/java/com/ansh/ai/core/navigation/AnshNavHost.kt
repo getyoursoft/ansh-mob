@@ -353,6 +353,7 @@ fun AnshNavHost(
                         onOpenNotificationListener = viewModel::openNotificationListenerSettings,
                         onOpenDefaultAssistant = viewModel::openDefaultAssistantSettings,
                         onTryAssistOverlay = { viewModel.openAssistOverlay(activity) },
+                        onOpenStandby = { navigateTo(AnshDestination.Standby) },
                         onOpenBatterySettings = viewModel::openBatteryOptimizationSettings,
                         onRefreshMediaAndAlerts = viewModel::refreshMediaAndNotifications,
                         onActNotification = viewModel::actOnNotification,

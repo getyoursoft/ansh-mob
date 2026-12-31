@@ -1,15 +1,20 @@
 package com.ansh.ai.core.components
 
 import android.provider.Settings
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -29,8 +34,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.HorizontalDivider
@@ -43,8 +50,11 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,9 +70,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,6 +88,7 @@ import com.ansh.ai.core.theme.AnshSuccessDim
 import com.ansh.ai.data.models.VoiceState
 import kotlin.math.abs
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 // Dot-matrix "A" coordinates normalized to [0..1] (apex dot rendered in ANSH amber).
 private val LOGO_DOTS_WHITE = listOf(
@@ -479,10 +494,15 @@ fun AnshVoiceOrb(
         VoiceState.INTERRUPTED -> MaterialTheme.colorScheme.onSurfaceVariant
         VoiceState.IDLE -> Color(0xFFF5F7FA)
     }
-    val sphereColor = Color(0xFF191C22)
+    val sphereColor = Color(0xFF171A20)
     val baseRing = Color(0xFF2D313B)
     val mutedDot = Color(0xFF5A616E)
-    val energy = (rmsDb / 10f).coerceIn(0f, 1f)
+    val rawEnergy = (rmsDb / 10f).coerceIn(0f, 1f)
+    val energy by animateFloatAsState(
+        targetValue = if (active) rawEnergy else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        label = "ansh_orb_energy",
+    )
 
     Box(
         modifier = modifier
@@ -497,49 +517,58 @@ fun AnshVoiceOrb(
                 val center = Offset(this.size.width / 2f, this.size.height / 2f)
                 val maxR = this.size.minDimension / 2f
                 val outerR = maxR * 0.96f
-                val midR = maxR * 0.85f
-                val sphereR = maxR * 0.65f
+                val midR = maxR * 0.84f
+                val innerR = maxR * 0.73f
+                val sphereR = maxR * 0.62f
                 val strokeW = 1.dp.toPx()
-                val dotR = 2.2.dp.toPx()
+                val dotR = 2.3.dp.toPx()
                 val barCount = 7
-                val barWidth = maxR * 0.036f
+                val barWidth = maxR * 0.042f
                 val barGap = maxR * 0.044f
                 val totalW = barCount * barWidth + (barCount - 1) * barGap
                 val startX = center.x - totalW / 2f
-                val heights = floatArrayOf(0.20f, 0.34f, 0.56f, 0.72f, 0.52f, 0.30f, 0.16f)
+                val heights = floatArrayOf(0.22f, 0.36f, 0.58f, 0.76f, 0.54f, 0.34f, 0.19f)
 
                 onDrawBehind {
-                    val ringTint = if (active) accent.copy(alpha = 0.42f + pulse * 0.22f) else baseRing
-                    val midTint = if (active) accent.copy(alpha = 0.30f + pulse * 0.18f) else baseRing.copy(alpha = 0.85f)
-                    val breath = if (active) pulse * maxR * 0.025f + energy * maxR * 0.02f else 0f
+                    val ringTint = if (active) accent.copy(alpha = 0.44f + pulse * 0.22f) else baseRing
+                    val midTint = if (active) accent.copy(alpha = 0.34f + pulse * 0.18f) else baseRing.copy(alpha = 0.86f)
+                    val innerTint = if (active) accent.copy(alpha = 0.24f + pulse * 0.14f) else baseRing.copy(alpha = 0.62f)
+                    val breath = if (active) pulse * maxR * 0.022f + energy * maxR * 0.024f else 0f
 
+                    // 3 delicate concentric rings matching `Voice Orb.png`
                     drawCircle(
                         color = ringTint,
-                        radius = outerR - breath * 0.2f,
+                        radius = outerR - breath * 0.18f,
                         center = center,
                         style = Stroke(width = strokeW),
                     )
                     drawCircle(
                         color = midTint,
-                        radius = midR + breath * 0.45f,
+                        radius = midR + breath * 0.32f,
                         center = center,
                         style = Stroke(width = strokeW),
+                    )
+                    drawCircle(
+                        color = innerTint,
+                        radius = innerR + breath * 0.46f,
+                        center = center,
+                        style = Stroke(width = strokeW * 0.9f),
                     )
 
                     // 4 subtle cardinal dots on the middle ring (top dot matches state accent)
                     drawCircle(
                         color = if (active) accent else Color(0xFFDCE3EA),
                         radius = dotR,
-                        center = Offset(center.x, center.y - midR - breath * 0.45f),
+                        center = Offset(center.x, center.y - midR - breath * 0.32f),
                     )
-                    drawCircle(color = mutedDot, radius = dotR * 0.85f, center = Offset(center.x, center.y + midR + breath * 0.45f))
-                    drawCircle(color = mutedDot, radius = dotR * 0.85f, center = Offset(center.x - midR - breath * 0.45f, center.y))
-                    drawCircle(color = mutedDot, radius = dotR * 0.85f, center = Offset(center.x + midR + breath * 0.45f, center.y))
+                    drawCircle(color = mutedDot, radius = dotR * 0.82f, center = Offset(center.x, center.y + midR + breath * 0.32f))
+                    drawCircle(color = mutedDot, radius = dotR * 0.82f, center = Offset(center.x - midR - breath * 0.32f, center.y))
+                    drawCircle(color = mutedDot, radius = dotR * 0.82f, center = Offset(center.x + midR + breath * 0.32f, center.y))
 
                     // Matte dark core sphere
                     drawCircle(color = sphereColor, radius = sphereR, center = center)
                     drawCircle(
-                        color = if (active) accent.copy(alpha = 0.55f) else Color(0xFF393E4A),
+                        color = if (active) accent.copy(alpha = 0.60f) else Color(0xFF393E4A),
                         radius = sphereR,
                         center = center,
                         style = Stroke(width = strokeW),
@@ -548,8 +577,8 @@ fun AnshVoiceOrb(
                     // 7 symmetrical vertical rounded waveform bars
                     for (i in 0 until barCount) {
                         val anim = if (active) {
-                            val phase = pulse * Math.PI * 2.0 + i * 0.9
-                            (0.55f + 0.45f * abs(sin(phase)).toFloat()) * (0.85f + energy * 0.55f)
+                            val phase = pulse * Math.PI * 2.0 + i * 0.88
+                            (0.54f + 0.46f * abs(sin(phase)).toFloat()) * (0.86f + energy * 0.58f)
                         } else {
                             1f
                         }
@@ -565,6 +594,109 @@ fun AnshVoiceOrb(
             },
         contentAlignment = Alignment.Center,
     ) {}
+}
+
+/**
+ * Liquid-smooth streaming transcript viewer:
+ * - Frame-paced character reveal with adaptive catch-up (never lags behind speech)
+ * - Auto-scrolls smoothly to the latest spoken words (never cuts off the end with `...`)
+ * - Gentle crossfade when speaker/mode changes + subtle blinking Amber caret while live
+ */
+@Composable
+fun SmoothLiveTranscript(
+    text: String,
+    sourceKey: String,
+    isStreaming: Boolean,
+    style: TextStyle,
+    color: Color,
+    maxHeight: Dp = 96.dp,
+    caretColor: Color = AnshAmber,
+    modifier: Modifier = Modifier,
+) {
+    val cleanTarget = remember(text) { text.replace(Regex("\\s+"), " ").trim() }
+    var shown by remember(sourceKey) { mutableStateOf(if (isStreaming) "" else cleanTarget) }
+    val scrollState = rememberScrollState()
+
+    LaunchedEffect(cleanTarget, sourceKey, isStreaming) {
+        if (!isStreaming) {
+            shown = cleanTarget
+            return@LaunchedEffect
+        }
+        // If text was replaced (shorter or unrelated prefix), reset smoothly to the new stream.
+        if (!cleanTarget.startsWith(shown)) {
+            shown = if (cleanTarget.length <= 24) cleanTarget else cleanTarget.take(12)
+        }
+        while (shown.length < cleanTarget.length) {
+            val remaining = cleanTarget.length - shown.length
+            val step = when {
+                remaining > 80 -> 8
+                remaining > 40 -> 4
+                remaining > 18 -> 2
+                else -> 1
+            }
+            val nextLen = (shown.length + step).coerceAtMost(cleanTarget.length)
+            shown = cleanTarget.substring(0, nextLen)
+            delay(14L)
+        }
+    }
+
+    LaunchedEffect(shown.length) {
+        if (scrollState.maxValue > 0) {
+            scrollState.animateScrollTo(
+                scrollState.maxValue,
+                animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+            )
+        }
+    }
+
+    val caretAlpha = if (isStreaming) {
+        val transition = rememberInfiniteTransition(label = "transcript_caret")
+        val a by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.15f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "caret_alpha",
+        )
+        a
+    } else {
+        0f
+    }
+
+    AnimatedContent(
+        targetState = sourceKey to isStreaming,
+        contentKey = { it.first },
+        transitionSpec = {
+            fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(120))
+        },
+        label = "transcript_speaker",
+        modifier = modifier,
+    ) { (activeKey, streamingNow) ->
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .sizeIn(maxHeight = maxHeight)
+                .verticalScroll(scrollState),
+        ) {
+            val display = if (streamingNow && activeKey == sourceKey) {
+                buildAnnotatedString {
+                    append(shown)
+                    withStyle(SpanStyle(color = caretColor.copy(alpha = caretAlpha))) {
+                        append(" ▍")
+                    }
+                }
+            } else {
+                buildAnnotatedString { append(if (activeKey == sourceKey) cleanTarget else shown) }
+            }
+            Text(
+                text = display,
+                style = style,
+                color = color,
+            )
+        }
+    }
 }
 
 /**

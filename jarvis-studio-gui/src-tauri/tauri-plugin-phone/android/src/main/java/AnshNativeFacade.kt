@@ -418,54 +418,188 @@ object AnshNativeFacade {
             .toString()
     }
 
-    /** Taps ANY visible on-screen button/element matching [query] (e.g. Like, Share, Comment, Search, Subscribe). */
+    private val buttonSynonyms = mapOf(
+        "like" to listOf("like", "thumbs up", "like this video", "like video"),
+        "dislike" to listOf("dislike", "thumbs down"),
+        "comment" to listOf("comment", "comments", "add a comment", "view comments"),
+        "share" to listOf("share", "send", "share video"),
+        "subscribe" to listOf("subscribe", "follow"),
+        "play" to listOf("play", "play video", "resume", "watch"),
+        "pause" to listOf("pause", "pause video"),
+        "skip" to listOf("skip", "skip ad", "skip ads", "next"),
+        "close" to listOf("close", "dismiss", "not now", "no thanks", "cancel"),
+        "search" to listOf("search", "search youtube", "find"),
+        "send" to listOf("send", "post", "reply"),
+    )
+
+    private val ytIgnoreLabels = setOf(
+        "home", "shorts", "subscriptions", "you", "library", "search", "search youtube",
+        "cast", "notifications", "filters", "voice search", "more options", "account",
+        "create", "explore", "back", "navigate up", "close", "clear", "settings",
+        "trending", "all", "music", "live", "gaming", "news", "watched", "new to you",
+        "recently uploaded", "videos", "playlists", "channels", "unwatched", "mixes",
+    )
+
+    /** Taps ANY visible on-screen button/element matching [query] with synonym matching,
+     *  stale-snapshot retry, and YouTube first-video support. */
     fun tapScreenElementByQuery(query: String, timeoutMs: Long = 5_000L): String {
         val svc = JarvisAccessibilityService.instance
             ?: return JSONObject().put("ok", false).put("summary", "Enable Accessibility service first.").toString()
-        val needle = query.trim().lowercase()
-        if (needle.isEmpty()) {
+        val rawNeedle = query.trim().lowercase()
+            .replace(Regex("\\b(button|icon|option|pe|par|ko)\\b"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (rawNeedle.isEmpty()) {
             return JSONObject().put("ok", false).put("summary", "Tell me which button to tap.").toString()
         }
-        val snap = svc.snapshot()
-        // Score exact match > startsWith > contains > viewId match; prefer clickable nodes.
-        val best = snap.nodes
-            .filter { !it.password && it.enabled }
-            .mapNotNull { n ->
-                val t = n.text.lowercase()
-                val d = n.description.lowercase()
-                val id = n.id.substringAfterLast('/').lowercase()
-                val score = when {
-                    t == needle || d == needle -> 100
-                    t.startsWith(needle) || d.startsWith(needle) -> 85
-                    t.contains(needle) || d.contains(needle) -> 70
-                    id.contains(needle.replace(" ", "_")) || id.contains(needle.replace(" ", "")) -> 55
-                    else -> 0
-                } + if (n.clickable) 10 else 0
-                if (score <= 10) null else score to n
-            }
-            .maxByOrNull { it.first }
-            ?.second
-            ?: return JSONObject().put("ok", false).put("summary", "Button '$query' screen pe nahi mila.").toString()
-
-        val label = best.text.ifBlank { best.description }.ifBlank { query }.take(40)
-        val latch = java.util.concurrent.CountDownLatch(1)
-        var ok = false
-        var summary = "Tapped $label."
-        svc.tapIndex(
-            JarvisAccessibilityService.TargetReceipt(
-                index = best.index,
-                generation = snap.generation,
-                selector = best.selector,
-                expectedApp = snap.app,
-                windowId = best.windowId,
-            ),
-        ) { receipt ->
-            ok = receipt.ok
-            summary = if (receipt.ok) "Tapped $label." else receipt.summary
-            latch.countDown()
+        if (rawNeedle.contains("first video") || rawNeedle.contains("pehla video") || rawNeedle == "first song") {
+            return tapFirstYouTubeVideo("", timeoutMs.coerceAtLeast(3_000L))
         }
-        latch.await(timeoutMs.coerceIn(1_500L, 8_000L), java.util.concurrent.TimeUnit.MILLISECONDS)
-        return JSONObject().put("ok", ok).put("summary", summary).toString()
+
+        val terms = buildList {
+            add(rawNeedle)
+            buttonSynonyms[rawNeedle]?.let { addAll(it) }
+            val firstWord = rawNeedle.substringBefore(' ')
+            buttonSynonyms[firstWord]?.let { addAll(it) }
+        }.distinct()
+
+        val maxAttempts = 2
+        repeat(maxAttempts) { attempt ->
+            val snap = svc.snapshot()
+            // If user asks plain "play" while inside YouTube search results with no Play button, play first video.
+            val best = snap.nodes
+                .filter { !it.password && it.enabled && it.bounds.width() > 0 && it.bounds.height() > 0 }
+                .mapNotNull { n ->
+                    val t = n.text.lowercase().trim()
+                    val d = n.description.lowercase().trim()
+                    val id = n.id.substringAfterLast('/').lowercase()
+                    var bestScore = 0
+                    for (term in terms) {
+                        val s = when {
+                            t == term || d == term -> 110
+                            t.startsWith(term) || d.startsWith(term) -> 92
+                            t.contains(term) || d.contains(term) -> 76
+                            id.contains(term.replace(" ", "_")) || id.contains(term.replace(" ", "")) -> 60
+                            else -> 0
+                        }
+                        if (s > bestScore) bestScore = s
+                    }
+                    if (bestScore == 0) return@mapNotNull null
+                    val bonus = (if (n.clickable) 14 else 0) +
+                        (if (n.role.contains("button", ignoreCase = true)) 8 else 0) +
+                        (if (snap.app != "com.ansh.ai") 5 else 0)
+                    (bestScore + bonus) to n
+                }
+                .maxByOrNull { it.first }
+                ?.second
+
+            if (best == null) {
+                if (rawNeedle in setOf("play", "chalao", "bajao") && snap.app == "com.google.android.youtube") {
+                    return tapFirstYouTubeVideo("", 4_000L)
+                }
+                return JSONObject().put("ok", false).put("summary", "Button '$query' screen pe nahi mila. Screen read karke exact naam batao.").toString()
+            }
+
+            val label = best.text.ifBlank { best.description }.ifBlank { query }.take(40)
+            val latch = java.util.concurrent.CountDownLatch(1)
+            var ok = false
+            var code = ""
+            var summary = "Tapped $label."
+            svc.tapIndex(
+                JarvisAccessibilityService.TargetReceipt(
+                    index = best.index,
+                    generation = snap.generation,
+                    selector = best.selector,
+                    expectedApp = snap.app,
+                    windowId = best.windowId,
+                ),
+            ) { receipt ->
+                ok = receipt.ok
+                code = receipt.code
+                summary = if (receipt.ok) "Tapped $label." else receipt.summary
+                latch.countDown()
+            }
+            latch.await(timeoutMs.coerceIn(1_500L, 8_000L), java.util.concurrent.TimeUnit.MILLISECONDS)
+            if (ok || code != "stale_observation" || attempt == maxAttempts - 1) {
+                return JSONObject().put("ok", ok).put("summary", summary).toString()
+            }
+            Thread.sleep(220L)
+        }
+        return JSONObject().put("ok", false).put("summary", "Tap did not complete — try again.").toString()
+    }
+
+    /** Waits for YouTube search results and taps the first/best matching real video card to start playback. */
+    fun tapFirstYouTubeVideo(queryHint: String, timeoutMs: Long = 6_000L): String {
+        val svc = JarvisAccessibilityService.instance
+            ?: return JSONObject().put("ok", false).put("summary", "Enable Accessibility service so I can auto-play videos.").toString()
+        val words = queryHint.lowercase()
+            .split(Regex("[^a-z0-9]+"))
+            .filter { it.length >= 2 && it !in setOf("song", "video", "official", "full", "on", "youtube", "play", "search", "ka", "ki", "ke") }
+            .distinct()
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs.coerceIn(2_000L, 9_000L)
+        val screenH = svc.resources.displayMetrics.heightPixels
+
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            val snap = svc.snapshot()
+            if (snap.app == "com.google.android.youtube") {
+                val candidate = snap.nodes
+                    .filter { n ->
+                        !n.password && n.enabled && n.bounds.width() > 220 && n.bounds.height() > 70 &&
+                            n.bounds.top > (screenH * 0.11f).toInt() &&
+                            n.bounds.bottom < (screenH * 0.92f).toInt()
+                    }
+                    .mapNotNull { n ->
+                        val raw = (n.text.ifBlank { n.description }).trim()
+                        val lower = raw.lowercase()
+                        if (raw.length < 6) return@mapNotNull null
+                        if (lower in ytIgnoreLabels) return@mapNotNull null
+                        if (lower.contains("sponsored") || lower.startsWith("ad ·") || lower.contains("skip ad")) return@mapNotNull null
+                        var score = 0
+                        // Strong video-result clues from YouTube Accessibility descriptions
+                        if (Regex("\\b(minute|minutes|second|seconds|hour|hours|view|views|ago|go to channel)\\b").containsMatchIn(lower)) {
+                            score += 55
+                        }
+                        if (n.clickable) score += 20
+                        val matchedWords = words.count { w -> lower.contains(w) }
+                        score += matchedWords * 25
+                        // Prefer video cards higher on screen when scores tie
+                        val heightBonus = ((screenH - n.bounds.top).coerceAtLeast(0) / 120).coerceAtMost(15)
+                        if (score < 45 && raw.length < 22) return@mapNotNull null
+                        (score + heightBonus) to n
+                    }
+                    .maxByOrNull { it.first }
+                    ?.second
+
+                if (candidate != null) {
+                    val title = candidate.text.ifBlank { candidate.description }.replace('\n', ' ').take(60)
+                    val latch = java.util.concurrent.CountDownLatch(1)
+                    var ok = false
+                    var code = ""
+                    var summary = "Playing: $title"
+                    svc.tapIndex(
+                        JarvisAccessibilityService.TargetReceipt(
+                            index = candidate.index,
+                            generation = snap.generation,
+                            selector = candidate.selector,
+                            expectedApp = snap.app,
+                            windowId = candidate.windowId,
+                        ),
+                    ) { r ->
+                        ok = r.ok
+                        code = r.code
+                        summary = if (r.ok) "Playing: $title" else r.summary
+                        latch.countDown()
+                    }
+                    latch.await(4_500L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    if (ok) return JSONObject().put("ok", true).put("summary", summary).toString()
+                    if (code != "stale_observation") {
+                        return JSONObject().put("ok", false).put("summary", summary).toString()
+                    }
+                }
+            }
+            Thread.sleep(350L)
+        }
+        return JSONObject().put("ok", false).put("summary", "YouTube search khol diya, par video auto-tap nahi ho paya.").toString()
     }
 
     /** Types [text] into the focused or first editable non-password field, optionally submitting Enter/Search. */
@@ -554,18 +688,22 @@ object AnshNativeFacade {
         return JSONObject().put("ok", ok).put("summary", summary.ifBlank { "Done." }).toString()
     }
 
-    /** Captures a live screenshot via Android 11+ Accessibility takeScreenshot (masks ANSH overlays). */
+    /** Captures a live screenshot via Android 11+ Accessibility takeScreenshot (retries once on rate limit). */
     fun captureScreenForVisionBase64(timeoutMs: Long = 5_000L): String? {
         val svc = JarvisAccessibilityService.instance ?: return null
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return null
-        val latch = java.util.concurrent.CountDownLatch(1)
-        var result: String? = null
-        svc.captureScreenshotBase64 { b64 ->
-            result = b64
-            latch.countDown()
+        repeat(2) { attempt ->
+            val latch = java.util.concurrent.CountDownLatch(1)
+            var result: String? = null
+            svc.captureScreenshotBase64 { b64 ->
+                result = b64
+                latch.countDown()
+            }
+            latch.await(timeoutMs.coerceIn(1_500L, 7_000L), java.util.concurrent.TimeUnit.MILLISECONDS)
+            if (!result.isNullOrBlank()) return result
+            if (attempt == 0) Thread.sleep(1_050L)
         }
-        latch.await(timeoutMs.coerceIn(1_500L, 7_000L), java.util.concurrent.TimeUnit.MILLISECONDS)
-        return result
+        return null
     }
 
     /** Lists user-launchable installed apps (label to packageName) sorted alphabetically. */

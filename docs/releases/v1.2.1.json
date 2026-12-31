@@ -1,0 +1,15 @@
+{
+  "versionName": "1.2.1",
+  "title": "ANSH 1.2.1",
+  "features": [
+    { "id": "ui-refresh-v121", "title": "Updated Figma UI polish: 3-ring animated Voice Orb, cleaner Home header, minimal logo-only splash, 2-pill Voice controls & expanded Dynamic Island activity bar" },
+    { "id": "smooth-transcript-v121", "title": "Liquid-smooth live transcript streaming with frame-paced reveal, auto-scroll, blinking caret & smart chunk spacing" },
+    { "id": "youtube-autoplay-v121", "title": "New youtube_play tool: say 'open YouTube and play <song>' to search and automatically tap the matching video" },
+    { "id": "smart-screen-vision-v121", "title": "Upgraded see_screen combining live screenshot + Accessibility UI tree with retry on Android 11+ cooldown" }
+  ],
+  "fixes": [
+    { "id": "fix-button-tapping-v121", "title": "Smart button tap with Hinglish/English synonyms, stale-snapshot retry & YouTube first-video playback" },
+    { "id": "fix-utube-routing-v121", "title": "LocalToolRouter now handles 'u tube' / 'utube', combined open+search+play commands, and extended tool timeouts" },
+    { "id": "fix-transcript-lint-v121", "title": "Fixed SmoothLiveTranscript crossfade keying and Dynamic Island 70 ms coalescing" }
+  ]
+}

@@ -64,6 +64,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ansh.ai.NativeMainActivity
 import com.ansh.ai.core.components.AnshDotMatrixLogo
 import com.ansh.ai.core.components.AnshVoiceOrb
+import com.ansh.ai.core.components.SmoothLiveTranscript
 import com.ansh.ai.core.systemui.applyAnshEdgeToEdge
 import com.ansh.ai.core.theme.AnshAmber
 import com.ansh.ai.core.theme.AnshError
@@ -309,20 +310,34 @@ private fun AssistOverlayContent(
                             onClick = onToggleMute,
                         )
                         Column(modifier = Modifier.weight(1f)) {
+                            val isStreamingUser = voiceState.state == VoiceState.LISTENING && voiceState.partialTranscript.isNotBlank()
+                            val isStreamingReply = voiceState.state == VoiceState.SPEAKING && voiceState.lastSpokenReply.isNotBlank()
+                            val sourceKey = when {
+                                voiceState.state == VoiceState.ERROR -> "err"
+                                isStreamingReply -> "reply"
+                                isStreamingUser -> "user"
+                                voiceState.lastSpokenReply.isNotBlank() -> "reply_done"
+                                voiceState.partialTranscript.isNotBlank() -> "user_done"
+                                else -> "idle"
+                            }
                             val display = when {
                                 voiceState.state == VoiceState.ERROR -> voiceState.errorMessage ?: "Voice unavailable"
-                                voiceState.lastSpokenReply.isNotBlank() && voiceState.state == VoiceState.SPEAKING ->
-                                    voiceState.lastSpokenReply
-                                voiceState.partialTranscript.isNotBlank() -> "“${voiceState.partialTranscript}”"
+                                isStreamingReply -> voiceState.lastSpokenReply
+                                isStreamingUser -> voiceState.partialTranscript
                                 voiceState.lastSpokenReply.isNotBlank() -> voiceState.lastSpokenReply
+                                voiceState.partialTranscript.isNotBlank() -> voiceState.partialTranscript
                                 else -> "Sun raha hoon… bolo!"
                             }
-                            Text(
+                            SmoothLiveTranscript(
                                 text = display,
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Normal),
+                                sourceKey = sourceKey,
+                                isStreaming = isStreamingUser || isStreamingReply,
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontWeight = FontWeight.Normal,
+                                    lineHeight = 22.sp,
+                                ),
                                 color = if (voiceState.state == VoiceState.ERROR) AnshError else Color(0xFFF2F3F5),
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
+                                maxHeight = 84.dp,
                             )
                         }
                     }

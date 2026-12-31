@@ -28,7 +28,7 @@ class StreamingResponseEngine {
             firstTokenRecorded = true
             lastLlmFirstTokenMs = (SystemClock.elapsedRealtime() - requestStartMs).coerceAtLeast(1L)
         }
-        buf.append(chunk)
+        appendTranscriptChunkSmart(buf, chunk)
         return buf.toString().trim()
     }
 

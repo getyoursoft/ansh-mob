@@ -32,7 +32,7 @@ import android.widget.TextView
 internal object DynamicIslandOverlay {
     private const val TAG = "AnshIsland"
     private const val AUTO_HIDE_MS = 5_000L
-    private const val UPDATE_THROTTLE_MS = 100L
+    private const val UPDATE_THROTTLE_MS = 70L
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -552,14 +552,39 @@ internal object DynamicIslandOverlay {
             textSize = 14f
             minLines = 2
             maxLines = 3
+            setLineSpacing(dp(hostCtx, 2).toFloat(), 1f)
             ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(hostCtx, 12) }
+            ).apply { bottomMargin = dp(hostCtx, 10) }
         }
         bodyView = bView
         card.addView(bView)
+
+        // Sleek Amber activity accent track matching `15 · Dynamic Island · Expanded.png`
+        val track = LinearLayout(hostCtx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(hostCtx, 3),
+            ).apply { bottomMargin = dp(hostCtx, 12) }
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(hostCtx, 999).toFloat()
+                setColor(Color.parseColor("#292C33"))
+            }
+        }
+        val fill = View(hostCtx).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(hostCtx, 3), if (isActive) 0.55f else 0.15f)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(hostCtx, 999).toFloat()
+                setColor(amber)
+            }
+        }
+        track.addView(fill)
+        track.addView(View(hostCtx).apply { layoutParams = LinearLayout.LayoutParams(0, 1, if (isActive) 0.45f else 0.85f) })
+        card.addView(track)
 
         val actions = LinearLayout(hostCtx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -570,35 +595,39 @@ internal object DynamicIslandOverlay {
             )
         }
         val dismissBtn = TextView(hostCtx).apply {
-            setTextColor(Color.parseColor("#FF9494"))
-            textSize = 12.5f
+            setTextColor(Color.parseColor("#F2F3F5"))
+            textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(dp(hostCtx, 16), dp(hostCtx, 8), dp(hostCtx, 16), dp(hostCtx, 8))
+            setPadding(dp(hostCtx, 14), dp(hostCtx, 10), dp(hostCtx, 14), dp(hostCtx, 10))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(hostCtx, 6)
+            }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(hostCtx, 999).toFloat()
-                setColor(Color.parseColor("#24FF5252"))
-                setStroke(dp(hostCtx, 1), Color.parseColor("#4DFF5252"))
+                setColor(Color.parseColor("#23262E"))
+                setStroke(dp(hostCtx, 1), Color.parseColor("#353841"))
             }
             setOnClickListener { dismissAll(appContext) }
         }
         dismissBtnView = dismissBtn
 
-        val spacer = View(hostCtx).apply {
-            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
-        }
         val openBtn = TextView(hostCtx).apply {
             text = "Open ANSH"
-            setTextColor(Color.parseColor("#101114"))
-            textSize = 12.5f
+            setTextColor(amber)
+            textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(dp(hostCtx, 16), dp(hostCtx, 8), dp(hostCtx, 16), dp(hostCtx, 8))
+            setPadding(dp(hostCtx, 14), dp(hostCtx, 10), dp(hostCtx, 14), dp(hostCtx, 10))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(hostCtx, 6)
+            }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(hostCtx, 999).toFloat()
-                setColor(white)
+                setColor(Color.parseColor("#3A2B11"))
+                setStroke(dp(hostCtx, 1), Color.parseColor("#6B4C16"))
             }
             setOnClickListener {
                 openMainApp(appContext)
@@ -606,7 +635,6 @@ internal object DynamicIslandOverlay {
             }
         }
         actions.addView(dismissBtn)
-        actions.addView(spacer)
         actions.addView(openBtn)
         card.addView(actions)
 

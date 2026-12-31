@@ -5,15 +5,9 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -23,20 +17,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.ansh.ai.core.theme.AnshAmber
 import com.ansh.ai.core.theme.AnshBgDark
 import com.ansh.ai.core.theme.AnshTextPrimaryDark
-import com.ansh.ai.core.theme.AnshTextSecondaryDark
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Lag-free 1.0-second cold-start splash animation.
- * Uses GPU-composited `graphicsLayer` + zero layout thrashing / allocations per frame.
+ * Lag-free 1.0-second cold-start splash animation (pure logo + expanding hairline ring, no text).
+ * Uses GPU-composited `graphicsLayer` + zero allocations per frame.
  */
 @Composable
 fun AnshSplashScreen(
@@ -45,7 +35,6 @@ fun AnshSplashScreen(
     val logoAlpha = remember { Animatable(0f) }
     val logoScale = remember { Animatable(0.84f) }
     val ringProgress = remember { Animatable(0f) }
-    val labelAlpha = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
         launch {
@@ -56,10 +45,6 @@ fun AnshSplashScreen(
         }
         launch {
             ringProgress.animateTo(1f, tween(durationMillis = 760, easing = FastOutSlowInEasing))
-        }
-        launch {
-            delay(180L)
-            labelAlpha.animateTo(1f, tween(durationMillis = 320, easing = FastOutSlowInEasing))
         }
         delay(1_000L)
         onFinished()
@@ -97,47 +82,17 @@ fun AnshSplashScreen(
             )
         }
 
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+        Box(
+            modifier = Modifier.graphicsLayer {
+                alpha = logoAlpha.value
+                scaleX = logoScale.value
+                scaleY = logoScale.value
+            },
         ) {
-            Box(
-                modifier = Modifier.graphicsLayer {
-                    alpha = logoAlpha.value
-                    scaleX = logoScale.value
-                    scaleY = logoScale.value
-                },
-            ) {
-                AnshDotMatrixLogo(
-                    size = 76.dp,
-                    dotColor = AnshTextPrimaryDark,
-                    apexColor = AnshAmber,
-                )
-            }
-            Spacer(Modifier.height(22.dp))
-            Text(
-                text = "ANSH",
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 5.sp,
-                ),
-                color = AnshTextPrimaryDark,
-                modifier = Modifier.graphicsLayer {
-                    alpha = labelAlpha.value
-                    translationY = (1f - labelAlpha.value) * 14f
-                },
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "GEMINI LIVE ASSISTANT",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 2.sp,
-                ),
-                color = AnshTextSecondaryDark,
-                modifier = Modifier.graphicsLayer {
-                    alpha = labelAlpha.value
-                },
+            AnshDotMatrixLogo(
+                size = 80.dp,
+                dotColor = AnshTextPrimaryDark,
+                apexColor = AnshAmber,
             )
         }
     }

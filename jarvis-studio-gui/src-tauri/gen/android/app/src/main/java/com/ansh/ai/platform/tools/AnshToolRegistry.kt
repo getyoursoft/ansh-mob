@@ -45,6 +45,9 @@ object AnshToolRegistry {
 
     private val appAliases = mapOf(
         "yt" to listOf("youtube"),
+        "utube" to listOf("youtube"),
+        "u tube" to listOf("youtube"),
+        "you tube" to listOf("youtube"),
         "wa" to listOf("whatsapp"),
         "insta" to listOf("instagram"),
         "ig" to listOf("instagram"),
@@ -83,6 +86,7 @@ object AnshToolRegistry {
         ToolDefinition("set_alarm", "Set Alarm", "Creates an alarm in Clock app.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
         ToolDefinition("open_app", "Open App", "Launches an installed app by name.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
         ToolDefinition("youtube_search", "YouTube Search", "Searches directly inside YouTube app.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("youtube_play", "YouTube Play", "Opens YouTube search and auto-plays the matching video.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
         ToolDefinition("navigate_maps", "Maps Directions", "Opens Google Maps navigation to a destination.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
         ToolDefinition("play_music", "Play Music", "Plays a song/artist on Spotify or YouTube Music.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
         ToolDefinition("media_now", "Now Playing", "Reads the active media session (needs Notification Access).", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
@@ -112,7 +116,12 @@ object AnshToolRegistry {
         hour: Int = -1,
         minute: Int = 0,
     ): ToolResult = withContext(Dispatchers.IO) {
-        val result = withTimeoutOrNull(8_000L) {
+        val timeoutMs = when (toolId) {
+            "see_screen" -> 18_000L
+            "youtube_play" -> 13_000L
+            else -> 8_500L
+        }
+        val result = withTimeoutOrNull(timeoutMs) {
             when (toolId) {
                 "open_wifi_settings" -> {
                     val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -163,6 +172,34 @@ object AnshToolRegistry {
                     val ytIntent = Intent(Intent.ACTION_VIEW, url).setPackage("com.google.android.youtube")
                     val ok = startSafe(context, ytIntent) || startSafe(context, Intent(Intent.ACTION_VIEW, url))
                     ToolResult(ok, if (ok) "YouTube pe '$q' search kar diya." else "YouTube open nahi hua.")
+                }
+                "youtube_play" -> {
+                    val q = query.ifBlank { app }.trim()
+                    if (q.isEmpty()) {
+                        val raw = AnshNativeFacade.tapFirstYouTubeVideo("", 5_000L)
+                        val obj = runCatching { JSONObject(raw) }.getOrNull()
+                        return@withTimeoutOrNull ToolResult(
+                            obj?.optBoolean("ok", false) ?: false,
+                            obj?.optString("summary").orEmpty().ifBlank { "YouTube video check done." },
+                        )
+                    }
+                    val url = Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(q)}")
+                    val ytIntent = Intent(Intent.ACTION_VIEW, url).setPackage("com.google.android.youtube")
+                    val opened = startSafe(context, ytIntent) || startSafe(context, Intent(Intent.ACTION_VIEW, url))
+                    if (!opened) return@withTimeoutOrNull ToolResult(false, "YouTube open nahi hua.")
+                    if (!AnshNativeFacade.isAccessibilityEnabled(context)) {
+                        return@withTimeoutOrNull ToolResult(
+                            true,
+                            "YouTube pe '$q' search khol diya. Video auto-play ke liye Settings → Accessibility → ANSH on karo.",
+                        )
+                    }
+                    kotlinx.coroutines.delay(1_100L)
+                    val tapRaw = AnshNativeFacade.tapFirstYouTubeVideo(q, 6_500L)
+                    val tapObj = runCatching { JSONObject(tapRaw) }.getOrNull()
+                    ToolResult(
+                        tapObj?.optBoolean("ok", false) ?: true,
+                        tapObj?.optString("summary").orEmpty().ifBlank { "YouTube pe '$q' search khol diya." },
+                    )
                 }
                 "navigate_maps" -> {
                     val dest = query.ifBlank { app }.trim()
@@ -279,6 +316,21 @@ object AnshToolRegistry {
                     ToolResult(obj?.optBoolean("ok", false) ?: false, obj?.optString("summary").orEmpty().ifBlank { "Home." })
                 }
                 "see_screen" -> {
+                    val treeHint = if (AnshNativeFacade.isAccessibilityEnabled(context)) {
+                        runCatching {
+                            val obj = JSONObject(AnshNativeFacade.readAccessibleScreenSummary(30))
+                            val arr = obj.optJSONArray("items")
+                            val labels = buildList {
+                                if (arr != null) {
+                                    for (i in 0 until arr.length()) {
+                                        val lbl = arr.optJSONObject(i)?.optString("label").orEmpty().trim()
+                                        if (lbl.isNotBlank()) add(lbl)
+                                    }
+                                }
+                            }.distinct().take(24)
+                            if (labels.isEmpty()) "" else "App: ${obj.optString("app")}\nVisible items: ${labels.joinToString(", ")}"
+                        }.getOrDefault("")
+                    } else ""
                     val frameBmp = ScreenShareService.instance?.captureSingleFrame()
                         ?: AnshNativeFacade.captureScreenForVisionBase64()?.let { b64 ->
                             runCatching {
@@ -287,17 +339,27 @@ object AnshToolRegistry {
                             }.getOrNull()
                         }
                     if (frameBmp == null) {
-                        val fallback = AnshNativeFacade.readAccessibleScreenSummary(25)
-                        ToolResult(false, "Screen capture ke liye Accessibility (Android 11+) ya Screen Share on karo. $fallback")
+                        if (treeHint.isNotBlank()) {
+                            ToolResult(true, "Screenshot unavailable right now, par screen pe ye dikh raha hai:\n$treeHint")
+                        } else {
+                            ToolResult(false, "Screen dekhne ke liye Settings → Accessibility → ANSH on karo (ya Screen Share chalu karo).")
+                        }
                     } else {
                         try {
                             val key = SecretKeyRepository(context).readForRequest("geminiKey")
+                            val q = buildString {
+                                append(query.ifBlank { "Describe clearly and naturally in Hinglish what is visible on this phone screen, just like Gemini." })
+                                if (treeHint.isNotBlank()) append("\n\nAccessibility context:\n$treeHint")
+                            }
                             val analysis = VisionAnalyzer.analyzeImage(
                                 bitmap = frameBmp,
-                                question = query.ifBlank { "Describe clearly what is on this screen in natural Hinglish like Gemini." },
+                                question = q,
                                 geminiApiKey = key,
                             )
-                            ToolResult(analysis.error == null, analysis.explanation.ifBlank { analysis.ocrText.ifBlank { "Screen dekh liya." } })
+                            val reply = analysis.explanation.ifBlank {
+                                analysis.ocrText.ifBlank { treeHint.ifBlank { "Screen dekh liya." } }
+                            }
+                            ToolResult(analysis.error == null || reply.isNotBlank(), reply)
                         } finally {
                             frameBmp.recycle()
                         }
