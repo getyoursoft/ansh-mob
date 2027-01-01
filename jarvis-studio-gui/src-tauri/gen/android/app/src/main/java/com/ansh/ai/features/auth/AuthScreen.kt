@@ -431,7 +431,7 @@ fun AuthScreen(
                             }
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "Voice sessions stay on this device unless you choose to share them.",
+                                "Chats stay local on this device. Voice audio streams directly to Gemini Live using your Keystore key.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

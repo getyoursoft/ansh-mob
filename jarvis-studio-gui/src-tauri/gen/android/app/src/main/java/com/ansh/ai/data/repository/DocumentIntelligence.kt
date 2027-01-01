@@ -73,7 +73,7 @@ class DocumentIntelligence(context: Context) {
                 }
                 mimeType.startsWith("image/") || lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".webp") -> {
                     onProgress("Running on-device OCR on image...")
-                    val bmp = appCtx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                    val bmp = decodeSampledBitmap(uri, maxDim = 1800)
                         ?: error("Could not decode image.")
                     val text = try {
                         VisionAnalyzer.runOcrOnDevice(bmp)
@@ -203,6 +203,29 @@ class DocumentIntelligence(context: Context) {
             if (sb.length + block.length <= maxChars) sb.append(block)
         }
         return sb.toString().trim()
+    }
+
+    /** Builds a balanced digest used to generate quizzes & revision flashcards. */
+    fun buildStudyContext(docId: String, maxChars: Int = 8_500): String =
+        buildOverviewContext(docId, maxChars)
+
+    private fun decodeSampledBitmap(uri: Uri, maxDim: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        appCtx.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, bounds)
+        } ?: return null
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxDim) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return appCtx.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, opts)
+        }
     }
 
     private suspend fun extractPdfPages(uri: Uri, onProgress: (String) -> Unit): List<PageText> {
@@ -490,7 +513,13 @@ class DocumentIntelligence(context: Context) {
                     }
                 },
             )
-        File(storeDir, "${doc.meta.id}.json").writeText(root.toString(), StandardCharsets.UTF_8)
+        val target = File(storeDir, "${doc.meta.id}.json")
+        val tmp = File(storeDir, "${doc.meta.id}.json.tmp")
+        tmp.writeText(root.toString(), StandardCharsets.UTF_8)
+        if (!tmp.renameTo(target)) {
+            target.writeText(root.toString(), StandardCharsets.UTF_8)
+            tmp.delete()
+        }
     }
 
     private fun loadDoc(docId: String): StoredDoc? = runCatching {

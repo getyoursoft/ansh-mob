@@ -270,14 +270,14 @@ object RoutineAlarms {
         val b = NotificationCompat.Builder(context, PhonePlugin.REMINDER_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
-            .setContentText("Tap and JARVIS runs it.")
+            .setContentText("Tap and ANSH runs it.")
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pi)
         if (brief.isNotBlank()) {
             b.setContentText(brief)
-                .setStyle(NotificationCompat.BigTextStyle().bigText("$brief\n\nTap and JARVIS runs it."))
+                .setStyle(NotificationCompat.BigTextStyle().bigText("$brief\n\nTap and ANSH runs it."))
                 // The briefing is the user's calendar and weather: hidden on a locked screen.
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(

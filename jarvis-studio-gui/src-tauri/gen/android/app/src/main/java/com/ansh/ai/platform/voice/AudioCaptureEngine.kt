@@ -89,11 +89,25 @@ class AudioCaptureEngine(
 
             val buf = ByteArray(FRAME_BYTES)
             var hangoverFrames = 0
+            var readErrors = 0
             try {
                 recorder.startRecording()
                 while (isActive && sessionGuard()) {
                     val read = recorder.read(buf, 0, buf.size)
-                    if (read <= 0) continue
+                    if (read < 0) {
+                        readErrors += 1
+                        if (readErrors >= 6) {
+                            onError("Microphone interrupted (code $read). Tap Speak to retry.")
+                            break
+                        }
+                        kotlinx.coroutines.delay(25L)
+                        continue
+                    }
+                    if (read == 0) {
+                        kotlinx.coroutines.delay(15L)
+                        continue
+                    }
+                    readErrors = 0
                     if (muted.get()) {
                         hangoverFrames = 0
                         continue

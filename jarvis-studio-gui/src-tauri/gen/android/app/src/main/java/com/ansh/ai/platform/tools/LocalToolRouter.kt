@@ -57,7 +57,14 @@ object LocalToolRouter {
         // Volume & Mute (English, Roman Hinglish & Devanagari)
         if (Regex("\\bunmute\\b|अनम्यूट").containsMatchIn(text)) return MatchedTool("unmute")
         if (Regex("\\bmute\\b|म्यूट").containsMatchIn(text)) return MatchedTool("mute")
+        // Exact media volume % ("volume 60 percent", "awaaz 30 pe set karo")
         if (Regex("\\b(volume|awaaz|sound)\\b|वॉल्यूम|आवाज़|आवाज").containsMatchIn(text)) {
+            Regex("\\b(\\d{1,3})\\s*(?:%|percent|pe|par)?\\b").find(text)?.let { m ->
+                val pct = m.groupValues[1].toIntOrNull()
+                if (pct != null && pct in 0..100 && Regex("\\b(set|to|pe|par|%|percent|karo)\\b").containsMatchIn(text)) {
+                    return MatchedTool("volume_set", value = pct)
+                }
+            }
             if (Regex("\\b(up|badha|increase|loud|high|zyada)\\b|बढ़ा|ज्यादा|ऊंचा").containsMatchIn(text)) {
                 return MatchedTool("volume_up", value = 2)
             }
@@ -107,6 +114,38 @@ object LocalToolRouter {
         }
         Regex("^(?:maps?)\\s+(?:pe|par|me|mein)\\s+(.+?)\\s+(?:navigate|directions|rasta|route)(?:\\s+karo|\\s+dikhao|\\s+batao)?$").find(text)?.let { m ->
             return MatchedTool("navigate_maps", query = m.groupValues[1].trim())
+        }
+
+        // Webpage URL summarizer ("summarize https://...", "is link ka summary do")
+        Regex("https://\\S+").find(raw)?.let { m ->
+            if (Regex("\\b(summar|summary|read|explain|samjha|padh|batao)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+                return MatchedTool("summarize_url", query = m.value.trimEnd('.', ',', ')'))
+            }
+        }
+
+        // Device status (battery, storage, RAM, network)
+        if (Regex("\\b(battery|storage|ram|device status|phone status|kitni battery|kitna storage|kitni ram)\\b").containsMatchIn(text)) {
+            return MatchedTool("device_status")
+        }
+
+        // Clipboard read / summarize
+        if (Regex("\\b(clipboard|copied text|kya copy|jo copy kiya|read clipboard|summarize clipboard)\\b").containsMatchIn(text)) {
+            return MatchedTool("clipboard_read", query = raw.trim())
+        }
+
+        // Open ANSH Camera Vision directly
+        if (Regex("\\b(open camera vision|camera vision|ansh camera|scan with camera|camera kholo)\\b").containsMatchIn(text)) {
+            return MatchedTool("open_camera")
+        }
+
+        // Daily briefing
+        if (Regex("\\b(daily briefing|aaj ka briefing|morning briefing|aaj ka plan|what do i need to do today|briefing sunao)\\b").containsMatchIn(text)) {
+            return MatchedTool("daily_briefing")
+        }
+
+        // Auto-brightness
+        if (Regex("\\b(auto brightness|adaptive brightness)\\b").containsMatchIn(text)) {
+            return MatchedTool("brightness_auto")
         }
 
         // Brightness

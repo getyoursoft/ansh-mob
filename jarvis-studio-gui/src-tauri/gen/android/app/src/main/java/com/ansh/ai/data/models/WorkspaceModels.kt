@@ -114,6 +114,8 @@ data class DocIntelligenceState(
     val summaryText: String = "",
     val keyPointsText: String = "",
     val chaptersText: String = "",
+    val quizText: String = "",
+    val flashcardsText: String = "",
     val searchHits: List<DocSearchHit> = emptyList(),
     val lastQueryMs: Long = 0L,
     val error: String? = null,

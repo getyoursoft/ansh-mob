@@ -97,15 +97,7 @@ class AnshAssistActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         // Security guard: exported ACTION_ASSIST must never let random apps silently open the mic.
-        val fromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        val internalAllowed = com.jarvis.phone.AnshNativeFacade.consumeInternalAssistLaunch()
-        val isAssistIntent = intent?.action == Intent.ACTION_ASSIST
-        intent?.action = null
-        val authorized = !fromHistory && (
-            internalAllowed ||
-                (isAssistIntent && com.jarvis.phone.AnshNativeFacade.isDefaultAssistantRoleHeld(this))
-            )
-        if (!authorized) {
+        if (!authorizeAndStart(intent)) {
             finish()
             return
         }
@@ -113,15 +105,6 @@ class AnshAssistActivity : ComponentActivity() {
         val prefs = AnshPreferences(this)
         val engine = AnshVoiceHub.getOrCreate(this)
         AnshVoiceHub.attachActivity(this)
-
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            engine.setMuted(false)
-            engine.startLiveSession(prefs.speechLanguage, streamMic = true)
-        } else {
-            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
 
         setContent {
             val voiceState by engine.snapshot.collectAsStateWithLifecycle()
@@ -148,6 +131,35 @@ class AnshAssistActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (!authorizeAndStart(intent)) {
+            finish()
+        }
+    }
+
+    private fun authorizeAndStart(incoming: Intent?): Boolean {
+        val fromHistory = (incoming?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        val internalAllowed = com.jarvis.phone.AnshNativeFacade.consumeInternalAssistLaunch()
+        val isAssistIntent = incoming?.action == Intent.ACTION_ASSIST
+        incoming?.action = null
+        val authorized = !fromHistory && (
+            internalAllowed ||
+                (isAssistIntent && com.jarvis.phone.AnshNativeFacade.isDefaultAssistantRoleHeld(this))
+            )
+        if (!authorized) return false
+        AnshVoiceHub.attachActivity(this)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            startListeningNow()
+        } else {
+            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+        return true
     }
 
     private fun startListeningNow() {

@@ -261,6 +261,10 @@ internal object DynamicIslandOverlay {
         } else {
             WindowManager.LayoutParams.WRAP_CONTENT
         }
+        val dm = hostCtx.resources.displayMetrics
+        val minY = dp(hostCtx, 12)
+        val maxY = (dm.heightPixels - dp(hostCtx, 140)).coerceAtLeast(minY)
+        val maxX = (dm.widthPixels / 2 - dp(hostCtx, 48)).coerceAtLeast(0)
         val params = WindowManager.LayoutParams(
             widthPx,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -271,8 +275,8 @@ internal object DynamicIslandOverlay {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            x = dragOffsetX
-            y = dragOffsetY ?: topInsetPx(hostCtx)
+            x = if (isExpanded) 0 else dragOffsetX.coerceIn(-maxX, maxX)
+            y = (dragOffsetY ?: topInsetPx(hostCtx)).coerceIn(minY, maxY)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES

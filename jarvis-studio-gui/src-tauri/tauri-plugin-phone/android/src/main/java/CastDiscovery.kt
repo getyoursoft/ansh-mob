@@ -22,7 +22,7 @@ internal class CastDiscovery(context: Context) {
     fun scan(timeoutMs: Long): Scan {
         val manager = nsd ?: return Scan(emptyList(), "This phone can't look for devices on the network.")
         val found = ConcurrentLinkedQueue<NsdServiceInfo>()
-        var failed = 0
+        val failed = java.util.concurrent.atomic.AtomicInteger(0)
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) {}
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
@@ -31,7 +31,7 @@ internal class CastDiscovery(context: Context) {
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {}
             override fun onDiscoveryStopped(serviceType: String) {}
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                failed = errorCode
+                failed.set(errorCode)
             }
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
         }
@@ -43,13 +43,14 @@ internal class CastDiscovery(context: Context) {
         try {
             Thread.sleep(timeoutMs.coerceIn(1_000L, 15_000L))
         } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
         }
         try {
             manager.stopServiceDiscovery(listener)
         } catch (_: Exception) {
         }
-        if (failed != 0 && found.isEmpty()) {
-            return Scan(emptyList(), "Looking for Cast devices failed (error $failed). Is Wi-Fi on?")
+        if (failed.get() != 0 && found.isEmpty()) {
+            return Scan(emptyList(), "Looking for Cast devices failed (error ${failed.get()}). Is Wi-Fi on?")
         }
         val out = mutableListOf<CastDevice>()
         val seen = mutableSetOf<String>()

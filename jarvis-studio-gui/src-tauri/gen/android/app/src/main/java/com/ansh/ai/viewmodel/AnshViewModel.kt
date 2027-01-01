@@ -20,16 +20,21 @@ import com.ansh.ai.BuildConfig
 import com.ansh.ai.data.auth.AuthRepository
 import com.ansh.ai.data.auth.AuthUiState
 import com.ansh.ai.data.models.ActiveNotificationItem
+import com.ansh.ai.data.models.AgentMissionState
+import com.ansh.ai.data.models.AgentStep
 import com.ansh.ai.data.models.AnshTask
 import com.ansh.ai.data.models.AnshThemeMode
 import com.ansh.ai.data.models.AnshUiState
+import com.ansh.ai.data.models.ApiTestResult
 import com.ansh.ai.data.models.ArtifactItem
+import com.ansh.ai.data.models.AuditLogEntry
 import com.ansh.ai.data.models.CameraAnalysisState
 import com.ansh.ai.data.models.CastDeviceItem
 import com.ansh.ai.data.models.ChatMessage
 import com.ansh.ai.data.models.ClipboardClip
 import com.ansh.ai.data.models.ContactCandidate
 import com.ansh.ai.data.models.DeepResearchState
+import com.ansh.ai.data.models.DefaultWorkflows
 import com.ansh.ai.data.models.DocIntelligenceState
 import com.ansh.ai.data.models.FileAssistantState
 import com.ansh.ai.data.models.GeminiVoice
@@ -37,17 +42,22 @@ import com.ansh.ai.data.models.MemoryEntry
 import com.ansh.ai.data.models.MessageRole
 import com.ansh.ai.data.models.NotificationDigestItem
 import com.ansh.ai.data.models.NowPlayingState
+import com.ansh.ai.data.models.OperatingState
 import com.ansh.ai.data.models.PendingToolConfirmation
+import com.ansh.ai.data.models.PersonalityMode
 import com.ansh.ai.data.models.ScreenShareState
 import com.ansh.ai.data.models.SpeechLanguage
 import com.ansh.ai.data.models.SttProvider
 import com.ansh.ai.data.models.TaskPriority
 import com.ansh.ai.data.models.ToolActionRecord
 import com.ansh.ai.data.models.ToolRisk
+import com.ansh.ai.data.models.VisualHistoryEntry
+import com.ansh.ai.data.models.VoiceShortcut
 import com.ansh.ai.data.models.VoiceSnapshot
 import com.ansh.ai.data.models.VoiceSpeed
 import com.ansh.ai.data.models.VoiceState
 import com.ansh.ai.data.models.VoiceStyle
+import com.ansh.ai.data.models.WorkflowTemplate
 import com.ansh.ai.data.models.WorkspaceState
 import com.ansh.ai.data.preferences.AnshPreferences
 import com.ansh.ai.data.repository.ChatRepository
@@ -56,6 +66,7 @@ import com.ansh.ai.data.repository.DeviceStatusRepository
 import com.ansh.ai.data.repository.DirectWebSearch
 import com.ansh.ai.data.repository.DocumentBuilders
 import com.ansh.ai.data.repository.DocumentIntelligence
+import com.ansh.ai.data.repository.OperatingEngines
 import com.ansh.ai.data.repository.ScheduleRepository
 import com.ansh.ai.data.repository.SecretKeyRepository
 import com.ansh.ai.integration.RustBridge
@@ -109,8 +120,13 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
     private val _workspaceState = MutableStateFlow(WorkspaceState())
     val workspaceState: StateFlow<WorkspaceState> = _workspaceState.asStateFlow()
 
+    private val _operatingState = MutableStateFlow(OperatingState())
+    val operatingState: StateFlow<OperatingState> = _operatingState.asStateFlow()
+
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val events: SharedFlow<String> = _events.asSharedFlow()
+
+    val navEvents: SharedFlow<String> = AnshVoiceHub.navEvents
 
     val screenShareState: StateFlow<ScreenShareState> = ScreenShareService.state
 
@@ -154,6 +170,7 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
                     timestampMs = System.currentTimeMillis(),
                 )
                 _uiState.update { it.copy(toolHistory = (listOf(record) + it.toolHistory).take(40)) }
+                recordAudit(ev.toolId, ev.summary, ev.ok)
             }
         }
         // Keep wake-word toggle immediately synced with live service state.
@@ -202,6 +219,7 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
             userName = prefs.userName,
             speechLanguage = prefs.speechLanguage,
             geminiVoice = prefs.geminiVoice,
+            personalityMode = prefs.personalityMode,
             voiceStyle = prefs.voiceStyle,
             voiceSpeed = prefs.voiceSpeed,
             whisperMode = prefs.whisperMode,
@@ -221,6 +239,10 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
             val artifacts = prefs.loadArtifacts()
             val tasks = prefs.loadTasks()
             val clips = prefs.loadClips()
+            val shortcuts = prefs.loadVoiceShortcuts()
+            val auditLog = prefs.loadAuditLog()
+            val visualHistory = prefs.loadVisualHistory()
+            val mode = prefs.personalityMode
             val indexedDocs = docIntel.listDocuments()
             val apps = AnshNativeFacade.getInstalledLaunchableApps(appCtx)
             val routines = scheduleRepo.loadRoutines()
@@ -236,6 +258,14 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
             }
             val nowPlaying = parseNowPlaying()
             val activeNotifs = parseActiveNotifications()
+            _operatingState.update {
+                it.copy(
+                    personalityMode = mode,
+                    voiceShortcuts = shortcuts,
+                    auditLog = auditLog,
+                    visualHistory = visualHistory,
+                )
+            }
             _workspaceState.update {
                 it.copy(
                     tasks = tasks,
@@ -374,6 +404,20 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(biometricLockEnabled = enabled) }
     }
 
+    fun ensureVoiceListening() {
+        val snap = voiceState.value
+        val active = snap.isLiveConnected ||
+            snap.state == VoiceState.LISTENING ||
+            snap.state == VoiceState.THINKING ||
+            snap.state == VoiceState.GENERATING_AUDIO ||
+            snap.state == VoiceState.SPEAKING
+        if (!active) {
+            if (AnshWakeWordService.running.value) AnshWakeWordService.stop(appCtx)
+            voiceEngine.setMuted(false)
+            voiceEngine.startLiveSession(_uiState.value.speechLanguage, streamMic = true)
+        }
+    }
+
     fun toggleVoiceListening() {
         val snap = voiceState.value
         val active = snap.isLiveConnected ||
@@ -421,12 +465,26 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
         )
         val historySnapshot = _uiState.value.messages
         val memoriesSnapshot = _uiState.value.memories
-        val updatedMessages = historySnapshot + userMsg
-        _uiState.update { it.copy(messages = updatedMessages, isSendingChat = true) }
-        viewModelScope.launch(Dispatchers.IO) { prefs.saveMessages(updatedMessages) }
+        _uiState.update { it.copy(messages = it.messages + userMsg, isSendingChat = true) }
+        viewModelScope.launch(Dispatchers.IO) { prefs.appendMessages(listOf(userMsg)) }
 
         viewModelScope.launch {
-            // Fast local tool execution for direct phone commands (works offline too!).
+            // 1. Check user-defined custom Voice Shortcuts first ("developer mode", "study mode", etc.).
+            val shortcut = matchVoiceShortcut(cleaned)
+            if (shortcut != null) {
+                val msg = runVoiceShortcut(shortcut)
+                val shortcutReply = ChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    role = MessageRole.ASSISTANT,
+                    content = msg,
+                    timestampMs = System.currentTimeMillis(),
+                    providerLabel = "Voice Shortcut",
+                )
+                _uiState.update { it.copy(messages = it.messages + shortcutReply, isSendingChat = false) }
+                viewModelScope.launch(Dispatchers.IO) { prefs.appendMessages(listOf(shortcutReply)) }
+                return@launch
+            }
+            // 2. Fast local tool execution for direct phone commands (works offline too!).
             val matched = LocalToolRouter.match(cleaned)
             val reply = if (matched != null) {
                 val def = AnshToolRegistry.catalog.firstOrNull { it.id == matched.toolId }
@@ -472,6 +530,7 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
                         timestampMs = System.currentTimeMillis(),
                     )
                     _uiState.update { it.copy(toolHistory = (listOf(record) + it.toolHistory).take(40)) }
+                    recordAudit(matched.toolId, res.summary, res.ok)
                     ChatMessage(
                         id = UUID.randomUUID().toString(),
                         role = MessageRole.ASSISTANT,
@@ -488,9 +547,8 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
                     memoriesOverride = memoriesSnapshot,
                 )
             }
-            val allMessages = _uiState.value.messages + reply
-            _uiState.update { it.copy(messages = allMessages, isSendingChat = false) }
-            viewModelScope.launch(Dispatchers.IO) { prefs.saveMessages(allMessages) }
+            _uiState.update { it.copy(messages = it.messages + reply, isSendingChat = false) }
+            viewModelScope.launch(Dispatchers.IO) { prefs.appendMessages(listOf(reply)) }
             if (_uiState.value.speakReplies && !reply.isError && secretRepo.readForRequest("geminiKey") != null) {
                 voiceEngine.speakViaLive(
                     "Read this reply naturally and briefly in your voice without adding extra commentary: ${reply.content.take(700)}",
@@ -505,6 +563,34 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
+    }
+
+    fun regenerateLastReply() {
+        if (_uiState.value.isSendingChat) return
+        val current = _uiState.value.messages
+        val lastUserIdx = current.indexOfLast { it.role == MessageRole.USER }
+        if (lastUserIdx < 0) {
+            _events.tryEmit("No prompt found to regenerate.")
+            return
+        }
+        val promptText = current[lastUserIdx].content
+        val trimmed = current.take(lastUserIdx)
+        _uiState.update { it.copy(messages = trimmed) }
+        viewModelScope.launch(Dispatchers.IO) { prefs.saveMessages(trimmed) }
+        sendMessage(promptText)
+    }
+
+    fun exportChatTranscript() {
+        val msgs = _uiState.value.messages
+        if (msgs.isEmpty()) {
+            _events.tryEmit("Nothing to share yet.")
+            return
+        }
+        val transcript = msgs.joinToString("\n\n") { m ->
+            val who = if (m.role == MessageRole.USER) "You" else "ANSH"
+            "$who:\n${m.content}"
+        }
+        shareText("ANSH Chat Transcript", transcript)
     }
 
     fun clearChatHistory() {
@@ -623,13 +709,29 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(cameraAnalysis = CameraAnalysisState(isAnalyzing = true)) }
         viewModelScope.launch {
             val key = secretRepo.readForRequest("geminiKey")
-            val result = VisionAnalyzer.analyzeImage(
-                bitmap = bitmap,
-                question = "Look at this camera frame and respond warmly and naturally like Gemini (e.g. 'Haan, mujhe camera me ... dikh raha hai'). Question: $question",
-                geminiApiKey = key,
-                languageHint = _uiState.value.speechLanguage.label,
-            )
-            bitmap.recycle()
+            val result = try {
+                VisionAnalyzer.analyzeImage(
+                    bitmap = bitmap,
+                    question = "Look at this camera frame and respond warmly and naturally like Gemini (e.g. 'Haan, mujhe camera me ... dikh raha hai'). Question: $question",
+                    geminiApiKey = key,
+                    languageHint = _uiState.value.speechLanguage.label,
+                )
+            } finally {
+                if (!bitmap.isRecycled) bitmap.recycle()
+            }
+            if (result.error == null && result.explanation.isNotBlank()) {
+                val entry = VisualHistoryEntry(
+                    id = UUID.randomUUID().toString(),
+                    question = question.take(160),
+                    ocrSnippet = result.ocrText.take(300),
+                    answerSnippet = result.explanation.take(500),
+                    timestampMs = System.currentTimeMillis(),
+                )
+                val nextVis = (listOf(entry) + _operatingState.value.visualHistory).take(40)
+                _operatingState.update { it.copy(visualHistory = nextVis) }
+                viewModelScope.launch(Dispatchers.IO) { prefs.saveVisualHistory(nextVis) }
+                recordAudit("camera_vision", question.take(80), true)
+            }
             _uiState.update {
                 it.copy(
                     cameraAnalysis = CameraAnalysisState(
@@ -663,13 +765,16 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
         _events.tryEmit("Analyzing shared screen...")
         viewModelScope.launch {
             val key = secretRepo.readForRequest("geminiKey")
-            val result = VisionAnalyzer.analyzeImage(
-                bitmap = frame,
-                question = "Summarize what is on this Android screen, highlight buttons/errors, and explain clearly.",
-                geminiApiKey = key,
-                languageHint = _uiState.value.speechLanguage.label,
-            )
-            frame.recycle()
+            val result = try {
+                VisionAnalyzer.analyzeImage(
+                    bitmap = frame,
+                    question = "Summarize what is on this Android screen, highlight buttons/errors, and explain clearly.",
+                    geminiApiKey = key,
+                    languageHint = _uiState.value.speechLanguage.label,
+                )
+            } finally {
+                if (!frame.isRecycled) frame.recycle()
+            }
             ScreenShareService.updateAnalysis(result.ocrText, result.explanation, result.error)
             _events.tryEmit(result.error ?: "Screen analyzed.")
         }
@@ -704,19 +809,407 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(screenSummaryText = lines) }
     }
 
-    fun addMemory(category: String, content: String) {
+    fun addMemory(category: String, content: String, expiresInDays: Int = 0, isPrivate: Boolean = false) {
         val clean = content.trim()
         if (clean.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val exp = if (expiresInDays > 0) now + expiresInDays * 86_400_000L else 0L
         val entry = MemoryEntry(
             id = UUID.randomUUID().toString(),
             category = category.trim().ifEmpty { "General" },
             content = clean,
-            updatedAtMs = System.currentTimeMillis(),
+            updatedAtMs = now,
+            expiresAtMs = exp,
+            isPrivate = isPrivate,
         )
         val next = listOf(entry) + _uiState.value.memories
-        prefs.saveMemories(next)
         _uiState.update { it.copy(memories = next) }
-        _events.tryEmit("Saved to memory.")
+        viewModelScope.launch(Dispatchers.IO) { prefs.saveMemories(next) }
+        recordAudit("memory_add", if (isPrivate) "Saved private vault note" else "Saved ${entry.category} note", true)
+        _events.tryEmit(if (isPrivate) "Saved to Private Memory Vault." else "Saved to memory.")
+    }
+
+    fun unlockPrivateVault(activity: FragmentActivity?) {
+        if (_operatingState.value.privateVaultUnlocked) {
+            _operatingState.update { it.copy(privateVaultUnlocked = false) }
+            _events.tryEmit("Private Vault locked.")
+            return
+        }
+        if (activity == null) {
+            _events.tryEmit("Open ANSH to unlock Private Vault.")
+            return
+        }
+        BiometricHelper.authenticate(
+            activity = activity,
+            title = "Unlock Private Memory Vault",
+            subtitle = "Verify with fingerprint or device PIN",
+            onSuccess = {
+                _operatingState.update { it.copy(privateVaultUnlocked = true) }
+                recordAudit("vault_unlock", "Unlocked Private Memory Vault", true)
+                _events.tryEmit("Private Vault unlocked.")
+            },
+            onFailure = { reason -> _events.tryEmit("Vault locked: $reason") },
+        )
+    }
+
+    // ── Personal AI Operating Assistant (Command Center) ──
+
+    private fun recordAudit(action: String, detail: String, ok: Boolean) {
+        val entry = AuditLogEntry(
+            id = UUID.randomUUID().toString(),
+            action = action,
+            detail = detail.take(220),
+            ok = ok,
+            timestampMs = System.currentTimeMillis(),
+        )
+        val next = (listOf(entry) + _operatingState.value.auditLog).take(150)
+        _operatingState.update { it.copy(auditLog = next) }
+        viewModelScope.launch(Dispatchers.IO) { prefs.saveAuditLog(next) }
+    }
+
+    fun clearAuditLog() {
+        _operatingState.update { it.copy(auditLog = emptyList()) }
+        viewModelScope.launch(Dispatchers.IO) { prefs.saveAuditLog(emptyList()) }
+        _events.tryEmit("Action audit log cleared.")
+    }
+
+    fun setPersonalityMode(mode: PersonalityMode) {
+        prefs.personalityMode = mode
+        _uiState.update { it.copy(personalityMode = mode) }
+        _operatingState.update { it.copy(personalityMode = mode) }
+        recordAudit("personality_mode", "Switched mode to ${mode.label}", true)
+        _events.tryEmit("Mode: ${mode.label} — ${mode.tagline}")
+    }
+
+    fun addVoiceShortcut(phrase: String, actionType: String, target: String, description: String) {
+        val clean = phrase.trim().lowercase()
+        if (clean.isEmpty() || target.trim().isEmpty()) return
+        val item = VoiceShortcut(
+            id = UUID.randomUUID().toString(),
+            phrase = clean,
+            actionType = actionType,
+            target = target.trim(),
+            description = description.trim().ifBlank { target.trim() },
+        )
+        val next = listOf(item) + _operatingState.value.voiceShortcuts.filterNot { it.phrase.equals(clean, true) }
+        _operatingState.update { it.copy(voiceShortcuts = next) }
+        viewModelScope.launch(Dispatchers.IO) { prefs.saveVoiceShortcuts(next) }
+        _events.tryEmit("Saved shortcut “$clean”.")
+    }
+
+    fun deleteVoiceShortcut(id: String) {
+        val next = _operatingState.value.voiceShortcuts.filterNot { it.id == id }
+        _operatingState.update { it.copy(voiceShortcuts = next) }
+        viewModelScope.launch(Dispatchers.IO) { prefs.saveVoiceShortcuts(next) }
+    }
+
+    private fun matchVoiceShortcut(raw: String): VoiceShortcut? {
+        val clean = raw.trim().lowercase()
+            .replace(Regex("^(?:hey\\s+)?ansh[, ]+"), "")
+            .replace(Regex("^(?:please\\s+)?(?:activate|enable|start|open|run|turn on|chalu)\\s+"), "")
+            .replace(Regex("\\s+(?:activate karo|chalu karo|on karo|start karo|run karo|lagao|karo|please)$"), "")
+            .trim()
+        // Exact match only after stripping polite affixes so normal questions like
+        // "developer mode kaise enable karein?" never hijack Chat!
+        return _operatingState.value.voiceShortcuts.firstOrNull { sc ->
+            clean == sc.phrase.lowercase()
+        }
+    }
+
+    private suspend fun runVoiceShortcut(shortcut: VoiceShortcut): String {
+        recordAudit("voice_shortcut", "${shortcut.phrase} → ${shortcut.actionType}:${shortcut.target}", true)
+        return when (shortcut.actionType) {
+            "mode" -> {
+                val mode = runCatching { PersonalityMode.valueOf(shortcut.target.uppercase()) }
+                    .getOrDefault(PersonalityMode.NORMAL)
+                setPersonalityMode(mode)
+                "Switched to ${mode.label} mode (${mode.tagline})."
+            }
+            "workflow" -> {
+                val wf = DefaultWorkflows.templates.firstOrNull { it.id == shortcut.target }
+                    ?: return "Workflow '${shortcut.target}' not found."
+                runWorkflow(wf)
+                "Running workflow: ${wf.name}."
+            }
+            "route" -> {
+                AnshVoiceHub.emitNavigate(shortcut.target)
+                "Opened ${shortcut.target}."
+            }
+            "tool" -> {
+                val res = AnshToolRegistry.execute(activityRef?.get(), appCtx, shortcut.target)
+                res.summary
+            }
+            else -> shortcut.target
+        }
+    }
+
+    fun runAgentTeam(goal: String) {
+        val clean = goal.trim()
+        if (clean.isEmpty() || _operatingState.value.mission.isRunning) return
+        val initialSteps = listOf(
+            AgentStep("Planner", "running"),
+            AgentStep("Researcher", "pending"),
+            AgentStep("Specialist", "pending"),
+            AgentStep("Reviewer", "pending"),
+        )
+        _operatingState.update {
+            it.copy(mission = AgentMissionState(isRunning = true, goal = clean, steps = initialSteps))
+        }
+        viewModelScope.launch {
+            val steps = initialSteps.toMutableList()
+            fun updateStep(idx: Int, status: String, out: String = steps[idx].output) {
+                steps[idx] = steps[idx].copy(status = status, output = out)
+                _operatingState.update { it.copy(mission = it.mission.copy(steps = steps.toList())) }
+            }
+
+            // 1. Planner
+            val plan = chatRepo.generateUtilityText(
+                prompt = "Goal: $clean\nBreak this into 3 crisp research/execution sub-tasks.",
+                systemHint = "You are the Planner agent. Be concrete and brief.",
+            ).getOrElse { "1. Research key facts\n2. Draft solution\n3. Verify edge cases" }
+            updateStep(0, "done", plan)
+            updateStep(1, "running")
+
+            // 2. Researcher (real live web search!)
+            val hits = DirectWebSearch.search(clean, maxResults = 5)
+            val researchBlock = if (hits.isNotEmpty()) {
+                DirectWebSearch.formatForPrompt(hits)
+            } else {
+                "No live web sources returned; rely on reasoning and mark unverified facts honestly."
+            }
+            updateStep(1, "done", researchBlock.take(700))
+            updateStep(2, "running")
+
+            // 3. Specialist (Coder / Analyst / Writer based on goal)
+            val specialistOut = chatRepo.generateUtilityText(
+                prompt = "Goal: $clean\n\nPlan:\n$plan\n\nResearch:\n$researchBlock\n\nProduce the detailed deliverable (code, structured analysis, or action plan).",
+                systemHint = "You are the Specialist agent in ANSH Mission Control. Active style: ${_operatingState.value.personalityMode.instruction}",
+            ).getOrElse { err ->
+                updateStep(2, "error", err.message ?: "Failed")
+                _operatingState.update {
+                    it.copy(mission = it.mission.copy(isRunning = false, error = err.message ?: "Agent team failed."))
+                }
+                recordAudit("agent_team", "Failed: $clean", false)
+                return@launch
+            }
+            updateStep(2, "done", specialistOut.take(700))
+            updateStep(3, "running")
+
+            // 4. Reviewer
+            val finalOut = chatRepo.generateUtilityText(
+                prompt = "Review and polish this solution for '$clean'. Fix gaps, tighten bullets, and end with 3 concrete next steps.\n\nDraft:\n${specialistOut.take(4000)}",
+                systemHint = "You are the Reviewer agent. Output the clean final answer only.",
+            ).getOrElse { specialistOut }
+            updateStep(3, "done", "Verified & finalized")
+            _operatingState.update {
+                it.copy(
+                    mission = it.mission.copy(
+                        isRunning = false,
+                        steps = steps.toList(),
+                        finalOutput = finalOut,
+                        error = null,
+                    ),
+                )
+            }
+            recordAudit("agent_team", "Completed mission: ${clean.take(60)}", true)
+        }
+    }
+
+    fun decomposeTask(bigTask: String, addToTaskManager: Boolean = false) {
+        val clean = bigTask.trim()
+        if (clean.isEmpty() || _operatingState.value.isDecomposing) return
+        _operatingState.update { it.copy(isDecomposing = true, decomposedSteps = emptyList()) }
+        viewModelScope.launch {
+            val raw = chatRepo.generateUtilityText(
+                prompt = "Break this big task into 5-7 short, actionable step-by-step subtasks (one per line, prefixed with '- '):\n$clean",
+                systemHint = "Output ONLY bullet lines, no intro or outro.",
+            ).getOrElse {
+                "- Define scope & deadline for: $clean\n- Gather required info/tools\n- Execute core milestone\n- Review & test\n- Finalize & ship"
+            }
+            val parsed = raw.lines()
+                .map { it.trim().removePrefix("-").removePrefix("•").removePrefix("*").replace(Regex("^\\d+[.)]\\s*"), "").trim() }
+                .filter { it.length >= 4 }
+                .take(8)
+            _operatingState.update { it.copy(isDecomposing = false, decomposedSteps = parsed) }
+            if (addToTaskManager && parsed.isNotEmpty()) {
+                val now = System.currentTimeMillis()
+                val added = parsed.map { line ->
+                    AnshTask(
+                        id = UUID.randomUUID().toString(),
+                        title = line.take(120),
+                        dueLabel = "From ${clean.take(22)}",
+                        priority = TaskPriority.MEDIUM,
+                        done = false,
+                        createdAtMs = now,
+                    )
+                }
+                val next = added + _workspaceState.value.tasks
+                _workspaceState.update { it.copy(tasks = next) }
+                viewModelScope.launch(Dispatchers.IO) { prefs.saveTasks(next) }
+                recordAudit("task_decompose", "Added ${added.size} subtasks for $clean", true)
+                _events.tryEmit("Added ${added.size} subtasks to Task Manager.")
+            }
+        }
+    }
+
+    fun analyzeGithubRepo(repoInput: String) {
+        val clean = repoInput.trim()
+        if (clean.isEmpty() || _operatingState.value.isRunningDev) return
+        _operatingState.update { it.copy(isRunningDev = true, devLabel = "REPO INTELLIGENCE", devOutput = "") }
+        viewModelScope.launch {
+            val ctxRes = OperatingEngines.fetchGithubRepoContext(clean)
+            ctxRes.fold(
+                onSuccess = { repoCtx ->
+                    val ai = chatRepo.generateUtilityText(
+                        prompt = "Analyze this public GitHub repository. Explain: 1) Purpose, 2) Tech Stack & Architecture, 3) Key Folders/Files, 4) Quick-start / Risks.\n\n$repoCtx",
+                        systemHint = "You are a senior software architect. Cite only facts from the provided metadata/README.",
+                    ).getOrElse { repoCtx }
+                    _operatingState.update { it.copy(isRunningDev = false, devOutput = ai) }
+                    recordAudit("repo_analyze", clean, true)
+                },
+                onFailure = { err ->
+                    _operatingState.update { it.copy(isRunningDev = false, devOutput = err.message ?: "Could not fetch repository.") }
+                    recordAudit("repo_analyze", err.message ?: "Failed", false)
+                },
+            )
+        }
+    }
+
+    fun runBugDetective(logs: String) {
+        val clean = logs.trim()
+        if (clean.isEmpty() || _operatingState.value.isRunningDev) return
+        _operatingState.update { it.copy(isRunningDev = true, devLabel = "BUG DETECTIVE", devOutput = "") }
+        viewModelScope.launch {
+            val out = chatRepo.generateUtilityText(
+                prompt = "Analyze this crash log / stack trace / error output. Give: 1) Exact Root Cause, 2) Probable File/Line, 3) Minimal Fix, 4) Verification Step.\n\n${clean.take(5500)}",
+                systemHint = "Be surgical, practical, and never invent stack frames not present in the input.",
+            ).getOrElse { err -> err.message ?: "Bug analysis failed." }
+            _operatingState.update { it.copy(isRunningDev = false, devOutput = out) }
+            recordAudit("bug_detective", "Analyzed ${clean.length} chars of logs", true)
+        }
+    }
+
+    fun runCodeReview(code: String) {
+        val clean = code.trim()
+        if (clean.isEmpty() || _operatingState.value.isRunningDev) return
+        _operatingState.update { it.copy(isRunningDev = true, devLabel = "CODE REVIEW AGENT", devOutput = "") }
+        viewModelScope.launch {
+            val out = chatRepo.generateUtilityText(
+                prompt = "Perform a strict code review covering: 1) Bugs & Null/Race Risks, 2) Security Issues, 3) Performance, 4) Cleanest Improved Snippet.\n\n${clean.take(5500)}",
+                systemHint = "Be concise, high-signal, and honest about severity.",
+            ).getOrElse { err -> err.message ?: "Code review failed." }
+            _operatingState.update { it.copy(isRunningDev = false, devOutput = out) }
+            recordAudit("code_review", "Reviewed ${clean.length} chars of code", true)
+        }
+    }
+
+    fun runApiTest(method: String, url: String, body: String) {
+        val cleanUrl = url.trim()
+        if (cleanUrl.isEmpty() || _operatingState.value.apiTest.isRunning) return
+        _operatingState.update { it.copy(apiTest = ApiTestResult(isRunning = true)) }
+        viewModelScope.launch {
+            val res = OperatingEngines.runApiTest(method, cleanUrl, body)
+            res.fold(
+                onSuccess = { resp ->
+                    val explanation = chatRepo.generateUtilityText(
+                        prompt = "Briefly explain this HTTP ${resp.statusCode} (${resp.latencyMs}ms) response from $method $cleanUrl in 3 bullets:\n${resp.body.take(2500)}",
+                        systemHint = "Be crisp and technical.",
+                    ).getOrDefault("")
+                    _operatingState.update {
+                        it.copy(
+                            apiTest = ApiTestResult(
+                                isRunning = false,
+                                statusCode = resp.statusCode,
+                                latencyMs = resp.latencyMs,
+                                responseBody = resp.body.take(6_000),
+                                aiExplanation = explanation,
+                            ),
+                        )
+                    }
+                    recordAudit("api_test", "$method $cleanUrl → HTTP ${resp.statusCode} (${resp.latencyMs}ms)", resp.statusCode in 200..299)
+                },
+                onFailure = { err ->
+                    _operatingState.update {
+                        it.copy(apiTest = ApiTestResult(isRunning = false, error = err.message ?: "Request failed."))
+                    }
+                    recordAudit("api_test", "$method $cleanUrl failed", false)
+                },
+            )
+        }
+    }
+
+    fun runLiveTranslate(text: String, targetLanguage: String) {
+        val clean = text.trim()
+        if (clean.isEmpty() || _operatingState.value.isTranslating) return
+        _operatingState.update { it.copy(isTranslating = true) }
+        viewModelScope.launch {
+            val out = chatRepo.generateUtilityText(
+                prompt = "Translate naturally into $targetLanguage (preserve tone and idioms, output ONLY the translation):\n\n${clean.take(3000)}",
+                systemHint = "Output only the translated text.",
+            ).getOrElse { err -> err.message ?: "Translation failed." }
+            _operatingState.update { it.copy(isTranslating = false, translateOutput = out) }
+            recordAudit("translate", "→ $targetLanguage", true)
+        }
+    }
+
+    fun runDecisionAssistant(question: String, options: String) {
+        val clean = question.trim()
+        if (clean.isEmpty() || _operatingState.value.isAnalyzingDecision) return
+        _operatingState.update { it.copy(isAnalyzingDecision = true) }
+        viewModelScope.launch {
+            val out = chatRepo.generateUtilityText(
+                prompt = "Decision: $clean\nOptions: ${options.ifBlank { "Infer realistic options" }}\n\nCompare clearly with:\n- Pros & Cons per option\n- Key Risks / Trade-offs\n- Practical Recommendation",
+                systemHint = "Be balanced, concrete, and realistic.",
+            ).getOrElse { err -> err.message ?: "Decision analysis failed." }
+            _operatingState.update { it.copy(isAnalyzingDecision = false, decisionOutput = out) }
+            recordAudit("decision_assist", clean.take(60), true)
+        }
+    }
+
+    fun simulateWorkflow(workflow: WorkflowTemplate) {
+        val preview = buildString {
+            appendLine("DRY-RUN SIMULATION · ${workflow.name}")
+            workflow.steps.forEachIndexed { idx, s ->
+                appendLine("${idx + 1}. [${s.risk}] ${s.label} (${s.kind}: ${s.target}${if (s.value > 0) "=${s.value}" else ""})")
+            }
+            append("No device settings changed yet. Tap Run to execute.")
+        }
+        _operatingState.update {
+            it.copy(simulatedWorkflowId = workflow.id, simulatedPreview = preview, workflowStatus = "")
+        }
+    }
+
+    fun runWorkflow(workflow: WorkflowTemplate) {
+        viewModelScope.launch {
+            val results = mutableListOf<String>()
+            var allOk = true
+            workflow.steps.forEach { step ->
+                when (step.kind) {
+                    "mode" -> {
+                        val mode = runCatching { PersonalityMode.valueOf(step.target) }.getOrDefault(PersonalityMode.NORMAL)
+                        setPersonalityMode(mode)
+                        results.add("✓ Mode → ${mode.label}")
+                    }
+                    "route" -> {
+                        AnshVoiceHub.emitNavigate(step.target)
+                        results.add("✓ Opened ${step.target}")
+                    }
+                    "briefing" -> {
+                        buildDailyBriefing()
+                        results.add("✓ Building daily briefing")
+                    }
+                    "tool" -> {
+                        val r = AnshToolRegistry.execute(activityRef?.get(), appCtx, step.target, value = step.value)
+                        if (!r.ok) allOk = false
+                        results.add("${if (r.ok) "✓" else "✗"} ${r.summary}")
+                    }
+                }
+            }
+            val summary = results.joinToString("\n")
+            _operatingState.update { it.copy(workflowStatus = summary, simulatedPreview = "", simulatedWorkflowId = null) }
+            recordAudit("workflow:${workflow.id}", workflow.name, allOk)
+            _events.tryEmit("Workflow finished: ${workflow.name}")
+        }
     }
 
     fun deleteMemory(id: String) {
@@ -911,7 +1404,9 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
     private fun startUpdatePolling(activity: Activity?) {
         updatePollJob?.cancel()
         updatePollJob = viewModelScope.launch(Dispatchers.IO) {
-            while (true) {
+            var polls = 0
+            while (polls < 600) {
+                polls += 1
                 val snap = statusRepo.readUpdateSnapshot(activity ?: activityRef?.get())
                 _uiState.update { it.copy(update = snap) }
                 if (snap.phase == "ready") {
@@ -1175,7 +1670,12 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
 
     fun captureClipboard() {
         val cm = appCtx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val text = cm.primaryClip?.getItemAt(0)?.coerceToText(appCtx)?.toString()?.trim().orEmpty()
+        val clip = runCatching { cm.primaryClip }.getOrNull()
+        val text = if (clip != null && clip.itemCount > 0) {
+            clip.getItemAt(0)?.coerceToText(appCtx)?.toString()?.trim().orEmpty()
+        } else {
+            ""
+        }
         if (text.isEmpty()) {
             _events.tryEmit("Clipboard is empty or unreadable right now.")
             return
@@ -1428,6 +1928,8 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
                             summaryText = "",
                             keyPointsText = "",
                             chaptersText = "",
+                            quizText = "",
+                            flashcardsText = "",
                             searchHits = emptyList(),
                             error = null,
                         ),
@@ -1457,6 +1959,8 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
                     summaryText = "",
                     keyPointsText = "",
                     chaptersText = "",
+                    quizText = "",
+                    flashcardsText = "",
                     searchHits = emptyList(),
                     error = null,
                 ),
@@ -1477,6 +1981,8 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
                         summaryText = "",
                         keyPointsText = "",
                         chaptersText = "",
+                        quizText = "",
+                        flashcardsText = "",
                         searchHits = emptyList(),
                     ),
                 )
@@ -1603,6 +2109,52 @@ class AnshViewModel(application: Application) : AndroidViewModel(application) {
                         isProcessing = false,
                         statusText = "Chapter summaries ready",
                         chaptersText = aiRes.getOrElse { digest.take(2000) },
+                    ),
+                )
+            }
+        }
+    }
+
+    fun generateDocQuiz() {
+        val docId = _workspaceState.value.docIntel.activeDocId ?: return
+        viewModelScope.launch {
+            _workspaceState.update {
+                it.copy(docIntel = it.docIntel.copy(isProcessing = true, statusText = "Generating quiz...", error = null))
+            }
+            val context = withContext(Dispatchers.IO) { docIntel.buildStudyContext(docId) }
+            val aiRes = chatRepo.generateUtilityText(
+                prompt = "Create a 5-question multiple-choice quiz strictly from this document. Format each as:\nQ1. Question [Page N]\nA) ... B) ... C) ... D) ...\nAnswer: X — brief explanation\n\nExcerpts:\n$context",
+                systemHint = "Be accurate and cite [Page N] from the provided excerpts only.",
+            )
+            _workspaceState.update {
+                it.copy(
+                    docIntel = it.docIntel.copy(
+                        isProcessing = false,
+                        statusText = "Quiz ready",
+                        quizText = aiRes.getOrElse { "Add a Gemini or Groq key in Settings to generate quizzes from your document." },
+                    ),
+                )
+            }
+        }
+    }
+
+    fun generateDocFlashcards() {
+        val docId = _workspaceState.value.docIntel.activeDocId ?: return
+        viewModelScope.launch {
+            _workspaceState.update {
+                it.copy(docIntel = it.docIntel.copy(isProcessing = true, statusText = "Building revision flashcards...", error = null))
+            }
+            val context = withContext(Dispatchers.IO) { docIntel.buildStudyContext(docId) }
+            val aiRes = chatRepo.generateUtilityText(
+                prompt = "Create 8 concise revision flashcards strictly from this document. Format each as:\nCard 1 [Page N]\nFront: question or term\nBack: clear concise answer\n\nExcerpts:\n$context",
+                systemHint = "Keep answers crisp and accurate with [Page N] references.",
+            )
+            _workspaceState.update {
+                it.copy(
+                    docIntel = it.docIntel.copy(
+                        isProcessing = false,
+                        statusText = "Flashcards ready",
+                        flashcardsText = aiRes.getOrElse { "Add a Gemini or Groq key in Settings to build revision flashcards." },
                     ),
                 )
             }

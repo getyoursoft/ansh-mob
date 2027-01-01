@@ -133,7 +133,16 @@ class AuthApiClient(rawBaseUrl: String) {
             val status = conn.responseCode
             val stream = if (status in 200..299) conn.inputStream else conn.errorStream
             val text = if (stream != null) {
-                BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { it.readText() }
+                BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { reader ->
+                    val buf = CharArray(4096)
+                    val sb = StringBuilder()
+                    while (sb.length < 256_000) {
+                        val n = reader.read(buf)
+                        if (n <= 0) break
+                        sb.append(buf, 0, minOf(n, 256_000 - sb.length))
+                    }
+                    sb.toString()
+                }
             } else {
                 ""
             }

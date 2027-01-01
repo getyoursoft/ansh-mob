@@ -94,6 +94,8 @@ data class MemoryEntry(
     val category: String,
     val content: String,
     val updatedAtMs: Long,
+    val expiresAtMs: Long = 0L,
+    val isPrivate: Boolean = false,
 )
 
 data class RoutineItem(
@@ -138,6 +140,7 @@ data class PermissionSnapshot(
     val bluetoothConnect: Boolean = false,
     val wakeWordRunning: Boolean = false,
     val screenShareRunning: Boolean = false,
+    val defaultAssistantHeld: Boolean = false,
     val biometricAvailable: Boolean = false,
     val biometricStatus: String = "Unknown",
 )
@@ -256,6 +259,7 @@ data class AnshUiState(
     val userName: String = "Ansh",
     val speechLanguage: SpeechLanguage = SpeechLanguage.HINGLISH,
     val geminiVoice: GeminiVoice = GeminiVoice.CHARON,
+    val personalityMode: PersonalityMode = PersonalityMode.NORMAL,
     val voiceStyle: VoiceStyle = VoiceStyle.BALANCED,
     val voiceSpeed: VoiceSpeed = VoiceSpeed.NORMAL,
     val whisperMode: Boolean = false,

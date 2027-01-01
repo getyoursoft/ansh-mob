@@ -155,6 +155,7 @@ object DailyBriefingBuilder {
         cal.set(Calendar.HOUR_OF_DAY, 0)
         cal.set(Calendar.MINUTE, 0)
         cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
         val startMs = cal.timeInMillis
         val endMs = startMs + 86_400_000L
         val builder = CalendarContract.Instances.CONTENT_URI.buildUpon()
@@ -231,7 +232,16 @@ object DailyBriefingBuilder {
         }
         return try {
             if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
-            BufferedReader(InputStreamReader(conn.inputStream, StandardCharsets.UTF_8)).use { it.readText() }
+            BufferedReader(InputStreamReader(conn.inputStream, StandardCharsets.UTF_8)).use { reader ->
+                val buf = CharArray(4096)
+                val sb = StringBuilder()
+                while (sb.length < 256_000) {
+                    val n = reader.read(buf)
+                    if (n <= 0) break
+                    sb.append(buf, 0, minOf(n, 256_000 - sb.length))
+                }
+                sb.toString()
+            }
         } finally {
             conn.disconnect()
         }

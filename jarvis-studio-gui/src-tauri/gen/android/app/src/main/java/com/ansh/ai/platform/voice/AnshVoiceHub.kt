@@ -35,6 +35,13 @@ object AnshVoiceHub {
     private val _toolEvents = MutableSharedFlow<ToolEvent>(extraBufferCapacity = 16)
     val toolEvents: SharedFlow<ToolEvent> = _toolEvents.asSharedFlow()
 
+    private val _navEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val navEvents: SharedFlow<String> = _navEvents.asSharedFlow()
+
+    fun emitNavigate(route: String) {
+        _navEvents.tryEmit(route)
+    }
+
     fun attachActivity(activity: Activity) {
         activityRef = WeakReference(activity)
     }
@@ -70,12 +77,15 @@ object AnshVoiceHub {
                 geminiVoiceProvider = { prefs.geminiVoice },
                 whisperModeProvider = { prefs.whisperMode },
                 systemPromptProvider = {
-                    val memories = prefs.loadMemories().takeLast(12)
+                    // Memories are prepended newest-first — take first 12, exclude Private Vault notes!
+                    val memories = prefs.loadMemories().filter { !it.isPrivate }.take(12)
                     val memText = if (memories.isEmpty()) "" else {
                         "\nUser memory:\n" + memories.joinToString("\n") { "- [${it.category}] ${it.content}" }
                     }
                     val whisperNote = if (prefs.whisperMode) " Whisper Mode is ON: speak softly and briefly." else ""
-                    "You are ANSH, a smart personal AI voice assistant built for ${prefs.userName} by Anshu Dubey. " +
+                    val mode = prefs.personalityMode
+                    "You are ANSH, a smart personal AI operating assistant built for ${prefs.userName} by Anshu Dubey. " +
+                        "Active mode: ${mode.label}. ${mode.instruction} " +
                         "${prefs.voiceStyle.instruction} ${prefs.voiceSpeed.instruction}$whisperNote " +
                         "You have FULL Android control tools: " +
                         "open_app, youtube_search (opens YouTube search), youtube_play (opens YouTube search AND automatically taps & plays the matching song/video!), " +
@@ -86,7 +96,8 @@ object AnshVoiceHub {
                         "screen_type (types text into search/input boxes & hits Enter), " +
                         "screen_scroll (up/down), screen_back, screen_home, " +
                         "see_screen (captures live screenshot + Accessibility tree & explains what is on the phone screen like Gemini), " +
-                        "flashlight_on/off, volume_up/down, mute/unmute, media controls, dnd, ringer, brightness, set_timer, set_alarm, and web_search. " +
+                        "flashlight_on/off, volume_up/down, volume_set (0-100%), mute/unmute, media controls, dnd, ringer, brightness, brightness_auto, " +
+                        "device_status (battery/storage/RAM/network), clipboard_read, open_camera, daily_briefing, summarize_url, set_timer, set_alarm, and web_search. " +
                         "Never silently send messages or place calls without user confirmation. " +
                         "When user says 'open YouTube and search/play X', ALWAYS call youtube_play immediately. When user asks to click/tap any button or look at their phone screen, call screen_tap or see_screen immediately and confirm naturally in Hinglish.$memText"
                 },
@@ -111,9 +122,8 @@ object AnshVoiceHub {
                         )
                     }
                     if (uMsg != null || aMsg != null) {
-                        val current = prefs.loadMessages()
-                        val merged = current + listOfNotNull(uMsg, aMsg)
-                        prefs.saveMessages(merged)
+                        val added = listOfNotNull(uMsg, aMsg)
+                        prefs.appendMessages(added)
                         _turns.tryEmit(uMsg to aMsg)
                     }
                 },
@@ -132,8 +142,9 @@ object AnshVoiceHub {
                 },
                 onSessionStateChanged = { isActive, flag ->
                     if (isActive && flag) {
-                        if (AnshWakeWordService.running.value) AnshWakeWordService.stop(ctx)
+                        // Start voice FGS BEFORE stopping wake FGS so Android 14+ never drops background mic eligibility.
                         AnshVoiceForegroundService.start(ctx)
+                        if (AnshWakeWordService.running.value) AnshWakeWordService.stop(ctx)
                     } else if (!isActive) {
                         AnshVoiceForegroundService.stop(ctx)
                         // On stop, `flag` carries whether wake-word auto-resume is allowed.

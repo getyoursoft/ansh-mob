@@ -94,6 +94,7 @@ fun CameraAssistantScreen(
     var question by remember { mutableStateOf("Isme kya dikh raha hai?") }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var camera by remember { mutableStateOf<Camera?>(null) }
+    var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var bindError by remember { mutableStateOf<String?>(null) }
 
     val previewView = remember { PreviewView(context) }
@@ -109,7 +110,14 @@ fun CameraAssistantScreen(
                             val rot = image.imageInfo.rotationDegrees
                             if (rot == 0) raw else {
                                 val m = Matrix().apply { postRotate(rot.toFloat()) }
-                                Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+                                try {
+                                    val rotated = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+                                    if (rotated !== raw) raw.recycle()
+                                    rotated
+                                } catch (t: Throwable) {
+                                    raw.recycle()
+                                    throw t
+                                }
                             }
                         }.getOrNull()
                         image.close()
@@ -136,6 +144,7 @@ fun CameraAssistantScreen(
         future.addListener({
             runCatching {
                 val provider = future.get()
+                cameraProvider = provider
                 val preview = Preview.Builder().build().also {
                     it.setSurfaceProvider(previewView.surfaceProvider)
                 }
@@ -157,10 +166,8 @@ fun CameraAssistantScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            runCatching {
-                val provider = ProcessCameraProvider.getInstance(context).get()
-                provider.unbindAll()
-            }
+            runCatching { cameraProvider?.unbindAll() }
+            cameraProvider = null
         }
     }
 

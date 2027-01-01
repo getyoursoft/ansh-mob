@@ -28,10 +28,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -69,17 +74,32 @@ fun ChatScreen(
     onSend: (String) -> Unit,
     onClear: () -> Unit,
     onCopy: (String, String) -> Unit,
+    onRegenerate: () -> Unit = {},
+    onExportChat: () -> Unit = {},
     onSaveArtifact: (String, String, String) -> Unit,
     onOpenVoice: () -> Unit,
     onOpenArtifacts: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
 ) {
     var draft by remember { mutableStateOf("") }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
-    LaunchedEffect(uiState.messages.size) {
-        if (uiState.messages.isNotEmpty()) {
-            listState.animateScrollToItem(uiState.messages.lastIndex)
+    val shownMessages = remember(uiState.messages, searchOpen, searchQuery) {
+        if (!searchOpen || searchQuery.isBlank()) uiState.messages
+        else uiState.messages.filter {
+            it.content.contains(searchQuery, ignoreCase = true) ||
+                it.providerLabel.contains(searchQuery, ignoreCase = true)
+        }
+    }
+    val lastAssistantId = remember(uiState.messages) {
+        uiState.messages.lastOrNull { it.role == MessageRole.ASSISTANT }?.id
+    }
+
+    LaunchedEffect(shownMessages.size, searchOpen) {
+        if (!searchOpen && shownMessages.isNotEmpty()) {
+            listState.animateScrollToItem(shownMessages.lastIndex)
         }
     }
 
@@ -92,20 +112,53 @@ fun ChatScreen(
             centerBadge = "ARTIFACTS",
             onCenterBadgeClick = onOpenArtifacts,
             trailing = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (uiState.messages.isNotEmpty()) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (searchOpen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            IconButton(onClick = {
+                                searchOpen = !searchOpen
+                                if (!searchOpen) searchQuery = ""
+                            }) {
+                                Icon(
+                                    imageVector = if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                                    contentDescription = "Search chat",
+                                    tint = if (searchOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surfaceVariant,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.size(40.dp),
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            IconButton(onClick = onExportChat) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = "Share chat",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.size(38.dp),
                         ) {
                             IconButton(onClick = onClear) {
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
                                     contentDescription = "Clear chat",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(19.dp),
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
@@ -114,13 +167,13 @@ fun ChatScreen(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.size(40.dp),
+                        modifier = Modifier.size(38.dp),
                     ) {
                         IconButton(onClick = onOpenSettings) {
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
                                 contentDescription = "Settings",
-                                modifier = Modifier.size(19.dp),
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
@@ -141,9 +194,36 @@ fun ChatScreen(
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Spacer(Modifier.height(8.dp))
+            if (searchOpen) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search messages...") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    trailingIcon = {
+                        if (searchQuery.isNotBlank()) {
+                            Text(
+                                text = "${shownMessages.size}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(end = 12.dp),
+                            )
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                )
+            }
         }
 
-        if (uiState.messages.isEmpty()) {
+        if (shownMessages.isEmpty()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -155,13 +235,17 @@ fun ChatScreen(
                     AnshDotMatrixLogo(size = 42.dp)
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        text = "Start a conversation",
+                        text = if (searchOpen && searchQuery.isNotBlank()) "No matches found" else "Start a conversation",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Uses your Keystore API keys with automatic multi-provider failover.",
+                        text = if (searchOpen && searchQuery.isNotBlank()) {
+                            "Try another keyword."
+                        } else {
+                            "Uses your Keystore API keys with automatic multi-provider failover."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -174,10 +258,12 @@ fun ChatScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                items(items = uiState.messages, key = { it.id }) { message ->
+                items(items = shownMessages, key = { it.id }) { message ->
                     ChatBubble(
                         message = message,
+                        isLatestAssistant = message.id == lastAssistantId && !uiState.isSendingChat,
                         onCopy = onCopy,
+                        onRegenerate = onRegenerate,
                         onSaveArtifact = onSaveArtifact,
                     )
                 }
@@ -280,7 +366,9 @@ fun ChatScreen(
 @Composable
 private fun ChatBubble(
     message: ChatMessage,
+    isLatestAssistant: Boolean,
     onCopy: (String, String) -> Unit,
+    onRegenerate: () -> Unit,
     onSaveArtifact: (String, String, String) -> Unit,
 ) {
     val isUser = message.role == MessageRole.USER
@@ -425,8 +513,46 @@ private fun ChatBubble(
                 }
             }
         }
+        Row(
+            modifier = Modifier.padding(top = 6.dp, start = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                onClick = { onCopy("ANSH Reply", message.content) },
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy reply", modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Copy", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (isLatestAssistant) {
+                Surface(
+                    onClick = onRegenerate,
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Regenerate reply", modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text("Retry", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
         if (segments.any { it.isCode }) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = "Saved code is available in Artifacts.",
                 style = MaterialTheme.typography.bodySmall,

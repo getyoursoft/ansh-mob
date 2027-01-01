@@ -35,6 +35,7 @@ sealed class AnshDestination(
     data object Diagnostics : AnshDestination("diagnostics", "Diagnostics", Icons.Rounded.Info)
     data object Devices : AnshDestination("devices", "Devices", Icons.Rounded.Devices)
     data object Workspace : AnshDestination("workspace", "Workspace", Icons.Rounded.Widgets)
+    data object CommandCenter : AnshDestination("command", "Command", Icons.Rounded.AutoAwesome)
     data object Auth : AnshDestination("auth", "Account", Icons.Rounded.AccountCircle)
 
     companion object {
@@ -58,6 +59,7 @@ sealed class AnshDestination(
             Diagnostics.route -> Diagnostics
             Devices.route -> Devices
             Workspace.route -> Workspace
+            CommandCenter.route -> CommandCenter
             Auth.route -> Auth
             else -> Home
         }

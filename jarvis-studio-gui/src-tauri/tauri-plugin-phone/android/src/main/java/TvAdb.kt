@@ -86,23 +86,33 @@ internal class TvAdb(context: Context) {
         if (png.isEmpty()) return Capture(true, blocked = true)
         val full = BitmapFactory.decodeByteArray(png, 0, png.size)
             ?: return Capture(false, summary = "The TV's screenshot couldn't be read.")
-        val scale = minOf(1.0, maxSide.toDouble() / maxOf(full.width, full.height))
-        val shot = if (scale < 1.0) {
-            Bitmap.createScaledBitmap(full, (full.width * scale).toInt(), (full.height * scale).toInt(), true)
-        } else full
-        val pixels = IntArray(shot.width * shot.height)
-        shot.getPixels(pixels, 0, shot.width, 0, 0, shot.width, shot.height)
-        if (TvFrame.brightest(pixels) <= TvFrame.BLACK) return Capture(true, blocked = true)
-        val thumb = Bitmap.createScaledBitmap(shot, TvFrame.SIG_W, TvFrame.SIG_H, true)
-        val small = IntArray(TvFrame.SIG_W * TvFrame.SIG_H)
-        thumb.getPixels(small, 0, TvFrame.SIG_W, 0, 0, TvFrame.SIG_W, TvFrame.SIG_H)
-        val jpeg = ByteArrayOutputStream().also { shot.compress(Bitmap.CompressFormat.JPEG, 85, it) }
-        return Capture(
-            true,
-            image = Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP),
-            blank = TvFrame.blank(small),
-            sig = Base64.encodeToString(TvFrame.signature(small), Base64.NO_WRAP),
-        )
+        var shot: Bitmap? = null
+        var thumb: Bitmap? = null
+        return try {
+            val scale = minOf(1.0, maxSide.toDouble() / maxOf(full.width, full.height))
+            val scaled = if (scale < 1.0) {
+                Bitmap.createScaledBitmap(full, (full.width * scale).toInt().coerceAtLeast(1), (full.height * scale).toInt().coerceAtLeast(1), true)
+            } else full
+            shot = scaled
+            val pixels = IntArray(scaled.width * scaled.height)
+            scaled.getPixels(pixels, 0, scaled.width, 0, 0, scaled.width, scaled.height)
+            if (TvFrame.brightest(pixels) <= TvFrame.BLACK) return Capture(true, blocked = true)
+            val t = Bitmap.createScaledBitmap(scaled, TvFrame.SIG_W, TvFrame.SIG_H, true)
+            thumb = t
+            val small = IntArray(TvFrame.SIG_W * TvFrame.SIG_H)
+            t.getPixels(small, 0, TvFrame.SIG_W, 0, 0, TvFrame.SIG_W, TvFrame.SIG_H)
+            val jpeg = ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+            Capture(
+                true,
+                image = Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP),
+                blank = TvFrame.blank(small),
+                sig = Base64.encodeToString(TvFrame.signature(small), Base64.NO_WRAP),
+            )
+        } finally {
+            thumb?.let { if (!it.isRecycled) it.recycle() }
+            shot?.let { if (it !== full && !it.isRecycled) it.recycle() }
+            if (!full.isRecycled) full.recycle()
+        }
     }
 
     private fun connection(target: Pair<String, Int>): Dadb {

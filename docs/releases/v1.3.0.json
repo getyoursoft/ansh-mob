@@ -1,0 +1,16 @@
+{
+  "versionName": "1.3.0",
+  "title": "ANSH 1.3.0",
+  "features": [
+    { "id": "command-center-v130", "title": "ANSH Command Center with Agent Team Mission Planner, Task Decomposer & Visual History" },
+    { "id": "dev-lab-and-automate-v130", "title": "Dev Lab (GitHub repo analyzer, HTTPS API tester), Live Translator, Decision Assistant, Workflow Simulator & Voice Shortcuts" },
+    { "id": "memory-vault-timeline-v130", "title": "Memory Timeline, Graph scroll, expiry chips, and biometric-locked Private Vault" },
+    { "id": "study-chat-tools-v130", "title": "Document Quiz & Flashcards, chat search/export/copy/regenerate, and 7 new Gemini Live phone tools" }
+  ],
+  "fixes": [
+    { "id": "fix-api-fgs-handoff-v130", "title": "Fixed API 24-29 InlinedApi guards and Android 14+ wake-to-voice foreground service handoff order" },
+    { "id": "fix-voice-audio-stability-v130", "title": "Fixed audio capture spin loop, barge-in reset, dynamic headset routing, and background wake-word startup" },
+    { "id": "fix-data-safety-and-npes-v130", "title": "Fixed memory/artifact truncation data loss, notification NPEs, Dynamic Island rotation clamp & binary fetch guards" },
+    { "id": "fix-auth-shortcut-guards-v130", "title": "Fixed NoCredentialException handling, voice shortcut false-positive hijacks, and web token refresh race" }
+  ]
+}

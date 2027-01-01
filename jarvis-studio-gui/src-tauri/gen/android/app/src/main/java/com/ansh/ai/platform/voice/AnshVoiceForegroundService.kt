@@ -46,12 +46,16 @@ class AnshVoiceForegroundService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        startForegroundCompat()
+        if (!startForegroundCompat()) {
+            _running.value = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
         _running.value = true
         return START_NOT_STICKY
     }
 
-    private fun startForegroundCompat() {
+    private fun startForegroundCompat(): Boolean = runCatching {
         val stopPi = PendingIntent.getService(
             this,
             9201,
@@ -78,12 +82,13 @@ class AnshVoiceForegroundService : Service() {
             .addAction(0, "Stop", stopPi)
             .build()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } else {
             startForeground(NOTIF_ID, notification)
         }
-    }
+        true
+    }.getOrDefault(false)
 
     override fun onDestroy() {
         _running.value = false

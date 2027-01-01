@@ -145,6 +145,8 @@ fun WorkspaceScreen(
     onSummarizeDocIntel: () -> Unit,
     onExtractDocKeyPoints: () -> Unit,
     onSummarizeDocChapters: () -> Unit,
+    onGenerateDocQuiz: () -> Unit = {},
+    onGenerateDocFlashcards: () -> Unit = {},
     onOpenQuickSetting: (String) -> Unit,
     onToggleTorch: (Boolean) -> Unit,
     onRunDeepResearch: (String) -> Unit,
@@ -315,6 +317,8 @@ fun WorkspaceScreen(
                             onSummarize = onSummarizeDocIntel,
                             onKeyPoints = onExtractDocKeyPoints,
                             onChapters = onSummarizeDocChapters,
+                            onQuiz = onGenerateDocQuiz,
+                            onFlashcards = onGenerateDocFlashcards,
                             onExportPdf = onExportPdf,
                             onSaveNote = { title, text -> onSaveMemory("Document Note", "$title\n$text") },
                         )
@@ -546,6 +550,8 @@ private fun DocumentIntelligenceCard(
     onSummarize: () -> Unit,
     onKeyPoints: () -> Unit,
     onChapters: () -> Unit,
+    onQuiz: () -> Unit,
+    onFlashcards: () -> Unit,
     onExportPdf: (String, String) -> Unit,
     onSaveNote: (String, String) -> Unit,
 ) {
@@ -662,7 +668,9 @@ private fun DocumentIntelligenceCard(
                 OutlinedButton(onClick = onSummarize, enabled = !state.isProcessing) { Text("Summary", style = MaterialTheme.typography.labelSmall) }
                 OutlinedButton(onClick = onKeyPoints, enabled = !state.isProcessing) { Text("Key Points", style = MaterialTheme.typography.labelSmall) }
                 OutlinedButton(onClick = onChapters, enabled = !state.isProcessing) { Text("Chapters", style = MaterialTheme.typography.labelSmall) }
-                val exportBody = listOf(state.summaryText, state.keyPointsText, state.chaptersText, state.answerText)
+                OutlinedButton(onClick = onQuiz, enabled = !state.isProcessing) { Text("Quiz", style = MaterialTheme.typography.labelSmall) }
+                OutlinedButton(onClick = onFlashcards, enabled = !state.isProcessing) { Text("Flashcards", style = MaterialTheme.typography.labelSmall) }
+                val exportBody = listOf(state.summaryText, state.keyPointsText, state.chaptersText, state.quizText, state.flashcardsText, state.answerText)
                     .filter { it.isNotBlank() }.joinToString("\n\n")
                 if (exportBody.isNotBlank()) {
                     OutlinedButton(onClick = { onExportPdf("${activeDoc.fileName} Notes", exportBody) }) {
@@ -678,6 +686,8 @@ private fun DocumentIntelligenceCard(
                 "SUMMARY" to state.summaryText,
                 "KEY POINTS" to state.keyPointsText,
                 "CHAPTERS" to state.chaptersText,
+                "QUIZ" to state.quizText,
+                "FLASHCARDS" to state.flashcardsText,
             ).forEach { (label, content) ->
                 if (content.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))

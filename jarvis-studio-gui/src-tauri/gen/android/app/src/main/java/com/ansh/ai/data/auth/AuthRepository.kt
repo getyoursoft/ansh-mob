@@ -69,6 +69,17 @@ class AuthRepository(context: Context) {
         if (!access.isNullOrBlank()) {
             when (val me = api.fetchMe(access)) {
                 is AuthApiClient.ApiResult.Ok -> {
+                    if (refresh != null) {
+                        store.save(
+                            AuthSession(
+                                accessToken = access,
+                                accessTokenExpiresAt = 0L,
+                                refreshToken = refresh,
+                                refreshTokenExpiresAt = 0L,
+                                user = me.value,
+                            ),
+                        )
+                    }
                     _state.value = AuthUiState(
                         status = AuthStatus.SIGNED_IN,
                         user = me.value,
@@ -125,10 +136,15 @@ class AuthRepository(context: Context) {
             return@withLock
         }
 
+        val priorState = _state.value
         _state.value = AuthUiState(status = AuthStatus.SIGNING_IN, isConfigured = true)
         when (val cred = google.requestIdToken(activity)) {
             is GoogleAuthProvider.Result.Cancelled -> {
-                _state.value = AuthUiState(status = AuthStatus.SIGNED_OUT, isConfigured = true)
+                _state.value = if (priorState.status == AuthStatus.SIGNED_IN && priorState.user != null) {
+                    priorState
+                } else {
+                    AuthUiState(status = AuthStatus.SIGNED_OUT, isConfigured = true)
+                }
             }
             is GoogleAuthProvider.Result.Failure -> {
                 _state.value = AuthUiState(status = AuthStatus.ERROR, errorMessage = cred.message, isConfigured = true)

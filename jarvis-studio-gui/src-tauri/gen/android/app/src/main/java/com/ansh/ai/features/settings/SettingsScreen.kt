@@ -142,14 +142,14 @@ fun SettingsScreen(
             item(key = "sec-account") { AnshSectionLabel("Account") }
             item(key = "grp-account") {
                 GroupedCard {
-                    val signedIn = authState.status == AuthStatus.SIGNED_IN && authState.user != null
+                    val user = authState.user
                     SettingsRow(
                         icon = Icons.Rounded.Person,
                         iconTint = AnshAmber,
                         iconBg = AnshAmberDim,
                         title = "Google account",
-                        subtitle = if (signedIn) {
-                            "${authState.user!!.displayName}  ·  ${authState.user.email.orEmpty().ifBlank { "Connected" }}"
+                        subtitle = if (authState.status == AuthStatus.SIGNED_IN && user != null) {
+                            "${user.displayName}  ·  ${user.email.orEmpty().ifBlank { "Connected" }}"
                         } else {
                             "Sign in with Google to sync & protect sessions"
                         },

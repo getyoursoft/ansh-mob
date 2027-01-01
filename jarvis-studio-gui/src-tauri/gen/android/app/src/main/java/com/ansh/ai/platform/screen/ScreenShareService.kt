@@ -69,7 +69,11 @@ class ScreenShareService : Service() {
             return START_NOT_STICKY
         }
 
-        startForegroundNotification()
+        if (!startForegroundNotification()) {
+            _state.update { it.copy(isSharing = false, error = "Android blocked screen sharing right now. Please retry from ANSH.") }
+            stopSelf()
+            return START_NOT_STICKY
+        }
 
         val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val mp = runCatching { mgr.getMediaProjection(resultCode, data) }.getOrNull()
@@ -114,8 +118,10 @@ class ScreenShareService : Service() {
         val reader = imageReader ?: return null
         val image = runCatching { reader.acquireLatestImage() }.getOrNull() ?: return null
         return try {
+            if (image.width <= 0 || image.height <= 0) return null
             val plane = image.planes[0]
             val buffer = plane.buffer
+            buffer.rewind()
             val pixelStride = plane.pixelStride
             val rowStride = plane.rowStride
             val rowPadding = rowStride - pixelStride * image.width
@@ -124,10 +130,15 @@ class ScreenShareService : Service() {
                 image.height,
                 Bitmap.Config.ARGB_8888,
             )
-            raw.copyPixelsFromBuffer(buffer)
-            val cropped = Bitmap.createBitmap(raw, 0, 0, image.width, image.height)
-            if (cropped !== raw) raw.recycle()
-            cropped
+            try {
+                raw.copyPixelsFromBuffer(buffer)
+                val cropped = Bitmap.createBitmap(raw, 0, 0, image.width, image.height)
+                if (cropped !== raw) raw.recycle()
+                cropped
+            } catch (t: Throwable) {
+                if (!raw.isRecycled) raw.recycle()
+                throw t
+            }
         } catch (_: Throwable) {
             null
         } finally {
@@ -135,7 +146,7 @@ class ScreenShareService : Service() {
         }
     }
 
-    private fun startForegroundNotification() {
+    private fun startForegroundNotification(): Boolean = runCatching {
         ensureChannel()
         val stopIntent = Intent(this, ScreenShareService::class.java).apply { action = ACTION_STOP }
         val stopPi = PendingIntent.getService(
@@ -170,7 +181,8 @@ class ScreenShareService : Service() {
         } else {
             startForeground(NOTIF_ID, notification)
         }
-    }
+        true
+    }.getOrDefault(false)
 
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return

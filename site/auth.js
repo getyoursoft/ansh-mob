@@ -184,28 +184,39 @@ async function handleGoogleCredential(response) {
   }
 }
 
+let inflightRefreshPromise = null;
+
 async function refreshSessionToken() {
+  if (inflightRefreshPromise) return inflightRefreshPromise;
   const { refreshToken } = readSession();
   if (!refreshToken) return null;
-  try {
-    const res = await fetch(`${AUTH_API}/api/v1/auth/refresh`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        refreshToken,
-        deviceLabel: "Web Browser (ansh-ai.page.gd)",
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.accessToken) {
-      clearSession();
+  inflightRefreshPromise = (async () => {
+    try {
+      const res = await fetch(`${AUTH_API}/api/v1/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          refreshToken,
+          deviceLabel: "Web Browser (ansh-ai.page.gd)",
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.accessToken) {
+        // Only clear session on explicit 401/403 (revoked/expired), never on transient 429/5xx.
+        if (res.status === 401 || res.status === 403) {
+          clearSession();
+        }
+        return null;
+      }
+      saveSession(data);
+      return data.accessToken;
+    } catch {
       return null;
+    } finally {
+      inflightRefreshPromise = null;
     }
-    saveSession(data);
-    return data.accessToken;
-  } catch {
-    return null;
-  }
+  })();
+  return inflightRefreshPromise;
 }
 
 async function requestAndStartDownload() {

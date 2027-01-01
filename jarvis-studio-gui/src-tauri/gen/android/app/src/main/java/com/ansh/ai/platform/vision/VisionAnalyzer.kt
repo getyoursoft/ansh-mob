@@ -65,38 +65,42 @@ object VisionAnalyzer {
         languageHint: String = "Hinglish",
     ): AnalysisResult = withContext(Dispatchers.IO) {
         val scaled = downscale(bitmap, MAX_DIM)
-        val ocrText = runOcrOnDevice(scaled)
-        if (geminiApiKey.isNullOrBlank()) {
-            val fallback = if (ocrText.isNotBlank()) {
-                "On-device OCR text:\n$ocrText\n\n(Add Gemini API key in Settings for full visual explanation.)"
+        try {
+            val ocrText = runOcrOnDevice(scaled)
+            if (geminiApiKey.isNullOrBlank()) {
+                val fallback = if (ocrText.isNotBlank()) {
+                    "On-device OCR text:\n$ocrText\n\n(Add Gemini API key in Settings for full visual explanation.)"
+                } else {
+                    "No readable Latin text found on-device. Add Gemini API key in Settings for multimodal analysis."
+                }
+                return@withContext AnalysisResult(ocrText = ocrText, explanation = fallback)
+            }
+
+            val jpegBytes = ByteArrayOutputStream().use { out ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                out.toByteArray()
+            }
+            val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
+            val prompt = buildString {
+                append(question.trim().ifEmpty { "Explain clearly what is visible, any text, objects, or errors." })
+                append(" Respond concisely in $languageHint.")
+                if (ocrText.isNotBlank()) {
+                    append("\nDetected on-device OCR hint:\n${ocrText.take(1200)}")
+                }
+            }
+
+            val result = runCatching { callGeminiVision(geminiApiKey, prompt, b64) }
+            if (result.isSuccess) {
+                AnalysisResult(ocrText = ocrText, explanation = result.getOrThrow())
             } else {
-                "No readable Latin text found on-device. Add Gemini API key in Settings for multimodal analysis."
+                AnalysisResult(
+                    ocrText = ocrText,
+                    explanation = if (ocrText.isNotBlank()) "OCR extracted:\n$ocrText" else "",
+                    error = result.exceptionOrNull()?.message ?: "Visual analysis failed.",
+                )
             }
-            return@withContext AnalysisResult(ocrText = ocrText, explanation = fallback)
-        }
-
-        val jpegBytes = ByteArrayOutputStream().use { out ->
-            scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
-            out.toByteArray()
-        }
-        val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
-        val prompt = buildString {
-            append(question.trim().ifEmpty { "Explain clearly what is visible, any text, objects, or errors." })
-            append(" Respond concisely in $languageHint.")
-            if (ocrText.isNotBlank()) {
-                append("\nDetected on-device OCR hint:\n${ocrText.take(1200)}")
-            }
-        }
-
-        val result = runCatching { callGeminiVision(geminiApiKey, prompt, b64) }
-        if (result.isSuccess) {
-            AnalysisResult(ocrText = ocrText, explanation = result.getOrThrow())
-        } else {
-            AnalysisResult(
-                ocrText = ocrText,
-                explanation = if (ocrText.isNotBlank()) "OCR extracted:\n$ocrText" else "",
-                error = result.exceptionOrNull()?.message ?: "Visual analysis failed.",
-            )
+        } finally {
+            if (scaled !== bitmap && !scaled.isRecycled) scaled.recycle()
         }
     }
 
@@ -148,7 +152,18 @@ object VisionAnalyzer {
                 OutputStreamWriter(conn.outputStream, StandardCharsets.UTF_8).use { it.write(body) }
                 val code = conn.responseCode
                 val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                val raw = if (stream != null) BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { it.readText() } else ""
+                val raw = if (stream != null) {
+                    BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { reader ->
+                        val buf = CharArray(8192)
+                        val sb = StringBuilder()
+                        while (sb.length < 2_000_000) {
+                            val n = reader.read(buf)
+                            if (n <= 0) break
+                            sb.append(buf, 0, minOf(n, 2_000_000 - sb.length))
+                        }
+                        sb.toString()
+                    }
+                } else ""
                 if (code in 200..299) {
                     val candidates = JSONObject(raw).optJSONArray("candidates") ?: error("Empty candidates")
                     val outParts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: error("Empty reply")

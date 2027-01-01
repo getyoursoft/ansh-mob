@@ -94,6 +94,7 @@ class DeviceStatusRepository(private val context: Context) {
             bluetoothConnect = bluetooth,
             wakeWordRunning = AnshWakeWordService.running.value || AnshNativeFacade.isWakeWordRunning(),
             screenShareRunning = ScreenShareService.state.value.isSharing,
+            defaultAssistantHeld = AnshNativeFacade.isDefaultAssistantRoleHeld(appCtx),
             biometricAvailable = bioOk,
             biometricStatus = bioStatus,
         )
@@ -307,14 +308,13 @@ class ChatRepository(
                         providerLabel = "${provider.displayName} · ${model.substringAfterLast('/')}",
                     )
                     if (historyOverride == null) {
-                        val existing = preferences.loadMessages()
                         val userMsg = ChatMessage(
                             id = UUID.randomUUID().toString(),
                             role = MessageRole.USER,
                             content = cleaned,
                             timestampMs = System.currentTimeMillis(),
                         )
-                        preferences.saveMessages(existing + userMsg + reply)
+                        preferences.appendMessages(listOf(userMsg, reply))
                     }
                     return@withContext reply
                 }
@@ -385,10 +385,13 @@ class ChatRepository(
 
     /** Contextual memory retrieval: ranks memories by keyword overlap + recency. */
     private fun selectRelevantMemories(memories: List<MemoryEntry>, query: String): List<MemoryEntry> {
-        if (memories.size <= 10) return memories
+        val now = System.currentTimeMillis()
+        val eligible = memories.filter { !it.isPrivate && (it.expiresAtMs == 0L || it.expiresAtMs > now) }
+        // Memories are stored newest-first (index 0).
+        if (eligible.size <= 10) return eligible
         val tokens = query.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 3 }.toSet()
-        if (tokens.isEmpty()) return memories.takeLast(10)
-        return memories.sortedByDescending { m ->
+        if (tokens.isEmpty()) return eligible.take(10)
+        return eligible.sortedByDescending { m ->
             val hay = (m.category + " " + m.content).lowercase()
             val hits = tokens.count { hay.contains(it) }
             val recencyBoost = if (m.updatedAtMs > 0L) 0.1 else 0.0
@@ -414,8 +417,9 @@ class ChatRepository(
             "\nContextual memory (relevant decisions, preferences & notes):\n" +
                 relevant.joinToString("\n") { "- [${it.category}] ${it.content}" }
         }
-        return "You are ANSH, a smart, crisp personal AI assistant built for $userName by Anshu Dubey. " +
-            "Be sharp, helpful, slightly witty, direct, and never robotic. Keep spoken-friendly replies concise. " +
+        val mode = preferences.personalityMode
+        return "You are ANSH, a smart personal AI operating assistant built for $userName by Anshu Dubey. " +
+            "Active mode: ${mode.label}. ${mode.instruction} Keep spoken-friendly replies concise. " +
             "$langHint$memoryBlock"
     }
 
@@ -548,7 +552,16 @@ class ChatRepository(
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = if (stream != null) {
-                BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { it.readText() }
+                BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { reader ->
+                    val buf = CharArray(8192)
+                    val sb = StringBuilder()
+                    while (sb.length < 2_000_000) {
+                        val n = reader.read(buf)
+                        if (n <= 0) break
+                        sb.append(buf, 0, minOf(n, 2_000_000 - sb.length))
+                    }
+                    sb.toString()
+                }
             } else {
                 ""
             }

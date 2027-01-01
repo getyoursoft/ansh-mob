@@ -18,6 +18,7 @@ class BargeInController(
 
     fun reset() {
         consecutive.set(0)
+        lastTriggerMs = 0L
     }
 
     /**

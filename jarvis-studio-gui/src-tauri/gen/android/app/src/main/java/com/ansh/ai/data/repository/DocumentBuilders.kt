@@ -359,7 +359,22 @@ object DocumentBuilders {
                     cur = StringBuilder(candidate)
                 } else {
                     if (cur.isNotEmpty()) out.add(cur.toString())
-                    cur = StringBuilder(w)
+                    if (paint.measureText(w) <= maxWidth) {
+                        cur = StringBuilder(w)
+                    } else {
+                        // Split extra-long tokens (URLs / identifiers) so PDF text never clips off-page.
+                        var chunk = StringBuilder()
+                        for (ch in w) {
+                            val next = chunk.toString() + ch
+                            if (chunk.isNotEmpty() && paint.measureText(next) > maxWidth) {
+                                out.add(chunk.toString())
+                                chunk = StringBuilder().append(ch)
+                            } else {
+                                chunk.append(ch)
+                            }
+                        }
+                        cur = chunk
+                    }
                 }
             }
             if (cur.isNotEmpty()) out.add(cur.toString())

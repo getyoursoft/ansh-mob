@@ -4,6 +4,7 @@ import android.net.Uri
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -173,6 +174,87 @@ object DirectWebSearch {
             .replace(Regex("\\s+"), " ")
             .trim()
 
+    /**
+     * Safely fetches readable text from a public HTTPS webpage (blocks non-HTTPS, localhost,
+     * loopback & private RFC1918 IPs, caps redirects & response size to 512 KB).
+     */
+    suspend fun fetchPublicWebpage(rawUrl: String): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            var current = rawUrl.trim()
+            if (current.startsWith("www.", ignoreCase = true)) current = "https://$current"
+            var redirects = 0
+            while (redirects <= 3) {
+                val parsed = URL(current)
+                if (!parsed.protocol.equals("https", ignoreCase = true)) {
+                    error("Only public https:// links are allowed for security.")
+                }
+                val host = parsed.host.orEmpty().lowercase()
+                if (host.isBlank() || host == "localhost" || host.endsWith(".local")) {
+                    error("Private/local links are blocked.")
+                }
+                val addrs = InetAddress.getAllByName(host)
+                if (addrs.any { it.isLoopbackAddress || it.isSiteLocalAddress || it.isLinkLocalAddress || it.isAnyLocalAddress || it.isMulticastAddress }) {
+                    error("Private network addresses are blocked.")
+                }
+                val conn = (parsed.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 7_000
+                    readTimeout = 9_000
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Android; ANSH Assistant)")
+                    setRequestProperty("Accept", "text/html,text/plain;q=0.9,*/*;q=0.5")
+                }
+                try {
+                    val code = conn.responseCode
+                    if (code in listOf(301, 302, 303, 307, 308)) {
+                        val loc = conn.getHeaderField("Location")?.trim().orEmpty()
+                        if (loc.isEmpty()) error("Broken redirect (HTTP $code).")
+                        current = URL(parsed, loc).toString()
+                        redirects += 1
+                        continue
+                    }
+                    if (code !in 200..299) error("Could not read webpage (HTTP $code).")
+                    val contentType = conn.contentType.orEmpty().lowercase()
+                    if (contentType.isNotBlank() &&
+                        listOf("image/", "video/", "audio/", "application/pdf", "application/zip", "application/octet-stream")
+                            .any { contentType.startsWith(it) }
+                    ) {
+                        error("Unsupported non-text content ($contentType).")
+                    }
+                    val rawHtml = readCapped(conn, MAX_FETCH_CHARS)
+                    val title = Pattern.compile("<title[^>]*>(.*?)</title>", Pattern.DOTALL or Pattern.CASE_INSENSITIVE)
+                        .matcher(rawHtml)
+                        .let { m -> if (m.find()) stripHtml(m.group(1).orEmpty()).take(120) else host }
+                    val cleaned = rawHtml
+                        .replace(Regex("<script[^>]*>.*?</script>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), " ")
+                        .replace(Regex("<style[^>]*>.*?</style>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), " ")
+                        .replace(Regex("<noscript[^>]*>.*?</noscript>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), " ")
+                        .replace(Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL), " ")
+                    val bodyText = stripHtml(cleaned).take(7_000)
+                    if (bodyText.length < 40) error("Page returned very little readable text.")
+                    return@runCatching title to bodyText
+                } finally {
+                    conn.disconnect()
+                }
+            }
+            error("Too many redirects.")
+        }
+    }
+
+    private const val MAX_FETCH_CHARS = 512_000
+
+    private fun readCapped(conn: HttpURLConnection, maxChars: Int): String =
+        BufferedReader(InputStreamReader(conn.inputStream, StandardCharsets.UTF_8)).use { reader ->
+            val buf = CharArray(8192)
+            val sb = StringBuilder()
+            while (sb.length < maxChars) {
+                val n = reader.read(buf)
+                if (n <= 0) break
+                sb.append(buf, 0, minOf(n, maxChars - sb.length))
+            }
+            sb.toString()
+        }
+
     private fun fetchText(urlString: String): String {
         val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
@@ -185,7 +267,7 @@ object DirectWebSearch {
         return try {
             val code = conn.responseCode
             if (code !in 200..299) error("HTTP $code")
-            BufferedReader(InputStreamReader(conn.inputStream, StandardCharsets.UTF_8)).use { it.readText() }
+            readCapped(conn, MAX_FETCH_CHARS)
         } finally {
             conn.disconnect()
         }

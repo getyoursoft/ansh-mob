@@ -113,10 +113,7 @@ fun VoiceScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.size(42.dp),
             ) {
-                IconButton(onClick = {
-                    onInterrupt()
-                    onClose()
-                }) {
+                IconButton(onClick = { onClose() }) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = "Back",

@@ -20,7 +20,19 @@ class AudioFocusController(
     @Volatile private var hasFocus: Boolean = false
     @Volatile private var externalAudioActive: Boolean = false
 
-    fun isUsingExternalAudio(): Boolean = externalAudioActive
+    fun isUsingExternalAudio(): Boolean {
+        val connected = runCatching {
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && it.type == AudioDeviceInfo.TYPE_USB_HEADSET)
+            }
+        }.getOrDefault(externalAudioActive)
+        externalAudioActive = connected
+        return connected
+    }
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
@@ -59,15 +71,7 @@ class AudioFocusController(
             ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         }
         hasFocus = granted
-        externalAudioActive = runCatching {
-            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
-                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                    it.type == AudioDeviceInfo.TYPE_USB_HEADSET
-            }
-        }.getOrDefault(false)
+        externalAudioActive = isUsingExternalAudio()
         return granted
     }
 

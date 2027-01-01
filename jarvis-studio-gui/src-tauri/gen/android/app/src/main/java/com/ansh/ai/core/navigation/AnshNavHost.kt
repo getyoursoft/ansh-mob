@@ -15,7 +15,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -52,6 +55,7 @@ import com.ansh.ai.features.auth.AuthScreen
 import com.ansh.ai.features.automation.AutomationScreen
 import com.ansh.ai.features.camera.CameraAssistantScreen
 import com.ansh.ai.features.chat.ChatScreen
+import com.ansh.ai.features.command.CommandCenterScreen
 import com.ansh.ai.features.devices.DevicesScreen
 import com.ansh.ai.features.diagnostics.DeviceDiagnosticsScreen
 import com.ansh.ai.features.home.HomeScreen
@@ -78,6 +82,7 @@ fun AnshNavHost(
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val workspaceState by viewModel.workspaceState.collectAsStateWithLifecycle()
+    val operatingState by viewModel.operatingState.collectAsStateWithLifecycle()
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
     val authState by viewModel.authState.collectAsStateWithLifecycle()
     val screenShareState by viewModel.screenShareState.collectAsStateWithLifecycle()
@@ -87,10 +92,19 @@ fun AnshNavHost(
     val activity = LocalActivity.current
     val fragmentActivity = activity as? FragmentActivity
     var splashDone by remember { mutableStateOf(false) }
+    var paletteOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { msg ->
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.navEvents.collect { route ->
+            runCatching {
+                navController.navigate(AnshDestination.fromRoute(route).route) { launchSingleTop = true }
+            }
         }
     }
 
@@ -147,7 +161,7 @@ fun AnshNavHost(
         if (startVoiceToken > 0) {
             navController.navigate(AnshDestination.Voice.route) { launchSingleTop = true }
             if (!uiState.permissions.microphone) onRequestMicPermission()
-            else viewModel.toggleVoiceListening()
+            else viewModel.ensureVoiceListening()
         }
     }
 
@@ -237,8 +251,9 @@ fun AnshNavHost(
                         onNavigate = navigateTo,
                         onOrbTap = {
                             if (!uiState.permissions.microphone) onRequestMicPermission()
-                            else viewModel.toggleVoiceListening()
+                            else viewModel.ensureVoiceListening()
                         },
+                        onOpenCommandPalette = { paletteOpen = true },
                         onRequestMicPermission = onRequestMicPermission,
                         onQuickTimer = { viewModel.openQuickTimer(15) },
                         onSendPrompt = { viewModel.sendMessage(it) },
@@ -266,6 +281,8 @@ fun AnshNavHost(
                         onSend = { viewModel.sendMessage(it) },
                         onClear = viewModel::clearChatHistory,
                         onCopy = viewModel::copyText,
+                        onRegenerate = viewModel::regenerateLastReply,
+                        onExportChat = viewModel::exportChatTranscript,
                         onSaveArtifact = viewModel::saveArtifact,
                         onOpenVoice = { navigateTo(AnshDestination.Voice) },
                         onOpenArtifacts = { navigateTo(AnshDestination.Artifacts) },
@@ -275,6 +292,8 @@ fun AnshNavHost(
                 composable(AnshDestination.Memory.route) {
                     MemoryScreen(
                         uiState = uiState,
+                        privateVaultUnlocked = operatingState.privateVaultUnlocked,
+                        onUnlockVault = { viewModel.unlockPrivateVault(fragmentActivity) },
                         onAddMemory = viewModel::addMemory,
                         onDeleteMemory = viewModel::deleteMemory,
                         onOpenSettings = { navigateTo(AnshDestination.Settings) },
@@ -385,7 +404,7 @@ fun AnshNavHost(
                         onSpeakText = viewModel::speakPlainText,
                         onCopy = viewModel::copyText,
                         onSaveArtifact = viewModel::saveArtifact,
-                        onSaveMemory = viewModel::addMemory,
+                        onSaveMemory = { cat, text -> viewModel.addMemory(cat, text) },
                         onBuildDailyBriefing = viewModel::buildDailyBriefing,
                         onSetWeatherCity = viewModel::setWeatherCity,
                         onSetIncludeNotificationsInBriefing = viewModel::setIncludeNotificationsInBriefing,
@@ -398,6 +417,8 @@ fun AnshNavHost(
                         onSummarizeDocIntel = viewModel::summarizeDocIntel,
                         onExtractDocKeyPoints = viewModel::extractDocKeyPoints,
                         onSummarizeDocChapters = viewModel::summarizeDocChapters,
+                        onGenerateDocQuiz = viewModel::generateDocQuiz,
+                        onGenerateDocFlashcards = viewModel::generateDocFlashcards,
                         onOpenQuickSetting = viewModel::openQuickSetting,
                         onToggleTorch = { on ->
                             viewModel.requestToolExecution(activity, if (on) "flashlight_on" else "flashlight_off")
@@ -421,6 +442,38 @@ fun AnshNavHost(
                         onDeleteClip = viewModel::deleteClip,
                         onRefreshNotifications = viewModel::refreshNotificationsSummary,
                         onOpenGoogleHome = viewModel::openGoogleHome,
+                    )
+                }
+                composable(AnshDestination.CommandCenter.route) {
+                    CommandCenterScreen(
+                        uiState = uiState,
+                        operatingState = operatingState,
+                        onBack = { navController.popBackStack() },
+                        onSetPersonalityMode = viewModel::setPersonalityMode,
+                        onRunAgentTeam = viewModel::runAgentTeam,
+                        onDecomposeTask = viewModel::decomposeTask,
+                        onAnalyzeRepo = viewModel::analyzeGithubRepo,
+                        onRunBugDetective = viewModel::runBugDetective,
+                        onRunCodeReview = viewModel::runCodeReview,
+                        onRunApiTest = viewModel::runApiTest,
+                        onTranslate = viewModel::runLiveTranslate,
+                        onAnalyzeDecision = viewModel::runDecisionAssistant,
+                        onSimulateWorkflow = viewModel::simulateWorkflow,
+                        onRunWorkflow = viewModel::runWorkflow,
+                        onAddVoiceShortcut = viewModel::addVoiceShortcut,
+                        onDeleteVoiceShortcut = viewModel::deleteVoiceShortcut,
+                        onClearAuditLog = viewModel::clearAuditLog,
+                        onSpeakText = viewModel::speakPlainText,
+                        onCopy = viewModel::copyText,
+                        onSaveArtifact = viewModel::saveArtifact,
+                        onExportPdf = viewModel::exportPdf,
+                        onRequestMic = onRequestMicPermission,
+                        onRequestCamera = onRequestCameraPermission,
+                        onRequestNotifs = onRequestNotificationPermission,
+                        onOpenAccessibility = viewModel::openAccessibilitySettings,
+                        onOpenOverlay = viewModel::openOverlaySettings,
+                        onOpenNotifListener = viewModel::openNotificationListenerSettings,
+                        onOpenDefaultAssistant = viewModel::openDefaultAssistantSettings,
                     )
                 }
                 composable(AnshDestination.Auth.route) {
@@ -568,6 +621,72 @@ fun AnshNavHost(
                         onClick = { viewModel.startUpdateDownloadAndInstall(activity) },
                     ) { Text(if (upd.error != null) "Retry Download" else "Download & Install") }
                 }
+            },
+        )
+    }
+
+    // Global Command Palette modal (quick jump to screens, modes & workflows)
+    if (paletteOpen) {
+        var q by remember { mutableStateOf("") }
+        val entries = remember(operatingState.personalityMode) {
+            listOf(
+                Triple("Command Center", "Agents, Dev Lab, Translator & Workflows") { navigateTo(AnshDestination.CommandCenter) },
+                Triple("Workspace", "Daily Briefing, PDF/OCR Intel, Tasks, CSV & Email") { navigateTo(AnshDestination.Workspace) },
+                Triple("Camera Vision", "Scan objects, text & live scene description") { navigateTo(AnshDestination.Camera) },
+                Triple("Automation", "Dynamic Island, Screen Share & Wake Word") { navigateTo(AnshDestination.Automation) },
+                Triple("PC & TV Devices", "Cast scan, TV remote & Wake-on-LAN") { navigateTo(AnshDestination.Devices) },
+                Triple("Diagnostics", "Voice latency, system health & tools matrix") { navigateTo(AnshDestination.Diagnostics) },
+                Triple("Artifacts", "Saved code snippets & mission outputs") { navigateTo(AnshDestination.Artifacts) },
+                Triple("Settings", "Voice, Keystore API keys, Updates & Support") { navigateTo(AnshDestination.Settings) },
+            ) + com.ansh.ai.data.models.PersonalityMode.entries.map { m ->
+                Triple("Mode: ${m.label}", m.tagline) { viewModel.setPersonalityMode(m) }
+            } + com.ansh.ai.data.models.DefaultWorkflows.templates.map { wf ->
+                Triple("Run: ${wf.name}", wf.description) { viewModel.runWorkflow(wf) }
+            }
+        }
+        val filtered = remember(entries, q) {
+            if (q.isBlank()) entries.take(10)
+            else entries.filter { it.first.contains(q, true) || it.second.contains(q, true) }.take(12)
+        }
+        AlertDialog(
+            onDismissRequest = { paletteOpen = false },
+            title = { Text("Command Palette") },
+            text = {
+                androidx.compose.foundation.layout.Column(
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                ) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = q,
+                        onValueChange = { q = it },
+                        placeholder = { Text("Jump to screen, mode, or workflow...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    androidx.compose.foundation.layout.Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        filtered.forEach { (title, sub, action) ->
+                            TextButton(
+                                onClick = {
+                                    paletteOpen = false
+                                    action()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxWidth()) {
+                                    Text(title, style = MaterialTheme.typography.labelLarge)
+                                    Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { paletteOpen = false }) { Text("Close") }
             },
         )
     }

@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -82,7 +84,12 @@ fun KnowledgeGraphView(
         edges
     }
 
-    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, end = 20.dp, bottom = 92.dp),
+    ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -115,7 +122,8 @@ fun KnowledgeGraphView(
                                         cy + (sin(angle) * orbit).toFloat(),
                                     )
                                 }.minByOrNull { (_, pos) -> hypot(tap.x - pos.x, tap.y - pos.y) }
-                                if (hit != null && hypot(tap.x - hit.second.x, tap.y - hit.second.y) <= 72f) {
+                                val hitRadiusPx = 42.dp.toPx()
+                                if (hit != null && hypot(tap.x - hit.second.x, tap.y - hit.second.y) <= hitRadiusPx) {
                                     selectedCategory = hit.first
                                 }
                             }

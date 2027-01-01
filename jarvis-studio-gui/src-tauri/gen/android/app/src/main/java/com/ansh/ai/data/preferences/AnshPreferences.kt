@@ -4,14 +4,19 @@ import android.content.Context
 import com.ansh.ai.data.models.AnshTask
 import com.ansh.ai.data.models.AnshThemeMode
 import com.ansh.ai.data.models.ArtifactItem
+import com.ansh.ai.data.models.AuditLogEntry
 import com.ansh.ai.data.models.ChatMessage
 import com.ansh.ai.data.models.ClipboardClip
+import com.ansh.ai.data.models.DefaultWorkflows
 import com.ansh.ai.data.models.GeminiVoice
 import com.ansh.ai.data.models.MemoryEntry
 import com.ansh.ai.data.models.MessageRole
+import com.ansh.ai.data.models.PersonalityMode
 import com.ansh.ai.data.models.SpeechLanguage
 import com.ansh.ai.data.models.SttProvider
 import com.ansh.ai.data.models.TaskPriority
+import com.ansh.ai.data.models.VisualHistoryEntry
+import com.ansh.ai.data.models.VoiceShortcut
 import com.ansh.ai.data.models.VoiceSpeed
 import com.ansh.ai.data.models.VoiceStyle
 import org.json.JSONArray
@@ -60,6 +65,12 @@ class AnshPreferences(context: Context) {
         get() = GeminiVoice.fromName(prefs.getString(KEY_GEMINI_VOICE, GeminiVoice.CHARON.voiceName))
         set(value) { prefs.edit().putString(KEY_GEMINI_VOICE, value.voiceName).apply() }
 
+    var personalityMode: PersonalityMode
+        get() = runCatching {
+            PersonalityMode.valueOf(prefs.getString(KEY_PERSONALITY_MODE, PersonalityMode.NORMAL.name) ?: PersonalityMode.NORMAL.name)
+        }.getOrDefault(PersonalityMode.NORMAL)
+        set(value) { prefs.edit().putString(KEY_PERSONALITY_MODE, value.name).apply() }
+
     var voiceStyle: VoiceStyle
         get() = runCatching {
             VoiceStyle.valueOf(prefs.getString(KEY_VOICE_STYLE, VoiceStyle.BALANCED.name) ?: VoiceStyle.BALANCED.name)
@@ -98,8 +109,8 @@ class AnshPreferences(context: Context) {
 
     var sttProvider: SttProvider
         get() = runCatching {
-            SttProvider.valueOf(prefs.getString(KEY_STT_PROVIDER, SttProvider.AUTO_HYBRID.name) ?: SttProvider.AUTO_HYBRID.name)
-        }.getOrDefault(SttProvider.AUTO_HYBRID)
+            SttProvider.valueOf(prefs.getString(KEY_STT_PROVIDER, SttProvider.GEMINI_LIVE.name) ?: SttProvider.GEMINI_LIVE.name)
+        }.getOrDefault(SttProvider.GEMINI_LIVE)
         set(value) { prefs.edit().putString(KEY_STT_PROVIDER, value.name).apply() }
 
     var biometricLockEnabled: Boolean
@@ -126,46 +137,84 @@ class AnshPreferences(context: Context) {
     }
 
     fun saveMessages(messages: List<ChatMessage>) {
-        val capped = messages.takeLast(MAX_STORED_MESSAGES)
-        val arr = JSONArray()
-        capped.forEach { m ->
-            arr.put(
-                JSONObject()
-                    .put("id", m.id)
-                    .put("role", m.role.name)
-                    .put("content", m.content)
-                    .put("ts", m.timestampMs)
-                    .put("provider", m.providerLabel)
-                    .put("error", m.isError),
-            )
+        synchronized(MESSAGE_LOCK) {
+            val capped = messages.takeLast(MAX_STORED_MESSAGES)
+            val arr = JSONArray()
+            capped.forEach { m ->
+                arr.put(
+                    JSONObject()
+                        .put("id", m.id)
+                        .put("role", m.role.name)
+                        .put("content", m.content)
+                        .put("ts", m.timestampMs)
+                        .put("provider", m.providerLabel)
+                        .put("error", m.isError),
+                )
+            }
+            prefs.edit().putString(KEY_MESSAGES, arr.toString()).apply()
         }
-        prefs.edit().putString(KEY_MESSAGES, arr.toString()).apply()
+    }
+
+    /** Atomically appends messages so concurrent Voice + Chat writes never clobber each other. */
+    fun appendMessages(added: List<ChatMessage>): List<ChatMessage> {
+        if (added.isEmpty()) return loadMessages()
+        synchronized(MESSAGE_LOCK) {
+            val merged = (loadMessages() + added).takeLast(MAX_STORED_MESSAGES)
+            val arr = JSONArray()
+            merged.forEach { m ->
+                arr.put(
+                    JSONObject()
+                        .put("id", m.id)
+                        .put("role", m.role.name)
+                        .put("content", m.content)
+                        .put("ts", m.timestampMs)
+                        .put("provider", m.providerLabel)
+                        .put("error", m.isError),
+                )
+            }
+            prefs.edit().putString(KEY_MESSAGES, arr.toString()).apply()
+            return merged
+        }
     }
 
     fun loadMemories(): List<MemoryEntry> {
         val raw = prefs.getString(KEY_MEMORIES, "[]") ?: "[]"
         val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-        return (0 until arr.length()).mapNotNull { i ->
+        val now = System.currentTimeMillis()
+        var droppedExpired = false
+        val list = (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             val content = o.optString("content").trim()
+            val exp = o.optLong("exp", 0L)
+            if (exp > 0L && exp <= now) {
+                droppedExpired = true
+                return@mapNotNull null
+            }
             if (content.isEmpty()) null else MemoryEntry(
                 id = o.optString("id", "mem-$i"),
                 category = o.optString("category", "General").ifBlank { "General" },
                 content = content,
                 updatedAtMs = o.optLong("ts", 0L),
+                expiresAtMs = exp,
+                isPrivate = o.optBoolean("priv", false),
             )
         }
+        if (droppedExpired) saveMemories(list)
+        return list
     }
 
     fun saveMemories(memories: List<MemoryEntry>) {
         val arr = JSONArray()
-        memories.takeLast(MAX_STORED_MEMORIES).forEach { m ->
+        // Newest memories are prepended at index 0 — keep the first MAX entries, not takeLast!
+        memories.take(MAX_STORED_MEMORIES).forEach { m ->
             arr.put(
                 JSONObject()
                     .put("id", m.id)
                     .put("category", m.category)
                     .put("content", m.content)
-                    .put("ts", m.updatedAtMs),
+                    .put("ts", m.updatedAtMs)
+                    .put("exp", m.expiresAtMs)
+                    .put("priv", m.isPrivate),
             )
         }
         prefs.edit().putString(KEY_MEMORIES, arr.toString()).apply()
@@ -189,7 +238,8 @@ class AnshPreferences(context: Context) {
 
     fun saveArtifacts(artifacts: List<ArtifactItem>) {
         val arr = JSONArray()
-        artifacts.takeLast(MAX_STORED_ARTIFACTS).forEach { a ->
+        // Newest artifacts are prepended at index 0 — keep the first MAX entries, not takeLast!
+        artifacts.take(MAX_STORED_ARTIFACTS).forEach { a ->
             arr.put(
                 JSONObject()
                     .put("id", a.id)
@@ -264,6 +314,99 @@ class AnshPreferences(context: Context) {
         prefs.edit().putString(KEY_CLIPS, arr.toString()).apply()
     }
 
+    fun loadVoiceShortcuts(): List<VoiceShortcut> {
+        val raw = prefs.getString(KEY_VOICE_SHORTCUTS, null) ?: return DefaultWorkflows.defaultShortcuts
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return DefaultWorkflows.defaultShortcuts
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val phrase = o.optString("phrase").trim()
+            if (phrase.isEmpty()) null else VoiceShortcut(
+                id = o.optString("id", "vs-$i"),
+                phrase = phrase,
+                actionType = o.optString("type", "prompt"),
+                target = o.optString("target", ""),
+                description = o.optString("desc", ""),
+            )
+        }
+    }
+
+    fun saveVoiceShortcuts(shortcuts: List<VoiceShortcut>) {
+        val arr = JSONArray()
+        shortcuts.take(50).forEach { s ->
+            arr.put(
+                JSONObject()
+                    .put("id", s.id)
+                    .put("phrase", s.phrase)
+                    .put("type", s.actionType)
+                    .put("target", s.target)
+                    .put("desc", s.description),
+            )
+        }
+        prefs.edit().putString(KEY_VOICE_SHORTCUTS, arr.toString()).apply()
+    }
+
+    fun loadAuditLog(): List<AuditLogEntry> {
+        val raw = prefs.getString(KEY_AUDIT_LOG, "[]") ?: "[]"
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val act = o.optString("action").trim()
+            if (act.isEmpty()) null else AuditLogEntry(
+                id = o.optString("id", "al-$i"),
+                action = act,
+                detail = o.optString("detail", ""),
+                ok = o.optBoolean("ok", true),
+                timestampMs = o.optLong("ts", 0L),
+            )
+        }
+    }
+
+    fun saveAuditLog(entries: List<AuditLogEntry>) {
+        val arr = JSONArray()
+        entries.take(MAX_AUDIT_LOG).forEach { e ->
+            arr.put(
+                JSONObject()
+                    .put("id", e.id)
+                    .put("action", e.action)
+                    .put("detail", e.detail.take(220))
+                    .put("ok", e.ok)
+                    .put("ts", e.timestampMs),
+            )
+        }
+        prefs.edit().putString(KEY_AUDIT_LOG, arr.toString()).apply()
+    }
+
+    fun loadVisualHistory(): List<VisualHistoryEntry> {
+        val raw = prefs.getString(KEY_VISUAL_HISTORY, "[]") ?: "[]"
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val ans = o.optString("answer").trim()
+            if (ans.isEmpty()) null else VisualHistoryEntry(
+                id = o.optString("id", "vh-$i"),
+                question = o.optString("q", ""),
+                ocrSnippet = o.optString("ocr", ""),
+                answerSnippet = ans,
+                timestampMs = o.optLong("ts", 0L),
+            )
+        }
+    }
+
+    fun saveVisualHistory(entries: List<VisualHistoryEntry>) {
+        val arr = JSONArray()
+        entries.take(40).forEach { e ->
+            arr.put(
+                JSONObject()
+                    .put("id", e.id)
+                    .put("q", e.question.take(160))
+                    .put("ocr", e.ocrSnippet.take(300))
+                    .put("answer", e.answerSnippet.take(500))
+                    .put("ts", e.timestampMs),
+            )
+        }
+        prefs.edit().putString(KEY_VISUAL_HISTORY, arr.toString()).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "ansh_native_ui_prefs_v1"
         private const val KEY_THEME_MODE = "theme_mode"
@@ -271,6 +414,11 @@ class AnshPreferences(context: Context) {
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_SPEECH_LANG = "speech_language"
         private const val KEY_GEMINI_VOICE = "gemini_voice"
+        private const val KEY_PERSONALITY_MODE = "personality_mode"
+        private const val KEY_VOICE_SHORTCUTS = "voice_shortcuts"
+        private const val KEY_AUDIT_LOG = "action_audit_log"
+        private const val KEY_VISUAL_HISTORY = "visual_search_history"
+        private const val MAX_AUDIT_LOG = 150
         private const val KEY_VOICE_STYLE = "voice_style"
         private const val KEY_VOICE_SPEED = "voice_speed"
         private const val KEY_WHISPER_MODE = "whisper_mode"
@@ -289,5 +437,6 @@ class AnshPreferences(context: Context) {
         private const val MAX_STORED_MESSAGES = 120
         private const val MAX_STORED_MEMORIES = 200
         private const val MAX_STORED_ARTIFACTS = 100
+        private val MESSAGE_LOCK = Any()
     }
 }

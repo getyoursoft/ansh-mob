@@ -20,12 +20,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +36,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,24 +62,29 @@ import java.util.Locale
 @Composable
 fun MemoryScreen(
     uiState: AnshUiState,
-    onAddMemory: (String, String) -> Unit,
+    privateVaultUnlocked: Boolean = false,
+    onUnlockVault: () -> Unit = {},
+    onAddMemory: (String, String, Int, Boolean) -> Unit,
     onDeleteMemory: (String) -> Unit,
     onOpenSettings: () -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf("All notes") }
-    var showGraph by remember { mutableStateOf(false) }
+    var viewMode by remember { mutableStateOf("List") } // "List", "Timeline", "Graph"
     var showAddDialog by remember { mutableStateOf(false) }
     val dateFmt = remember { SimpleDateFormat("dd MMM", Locale.US) }
+    val timeFmt = remember { SimpleDateFormat("dd MMM yyyy · HH:mm", Locale.US) }
 
-    val filtered = remember(uiState.memories, query, activeFilter) {
+    val filtered = remember(uiState.memories, query, activeFilter, privateVaultUnlocked) {
         uiState.memories.filter { m ->
+            if (m.isPrivate && !privateVaultUnlocked && activeFilter != "Vault") return@filter false
             val matchesQuery = query.isBlank() ||
                 m.content.contains(query, ignoreCase = true) ||
                 m.category.contains(query, ignoreCase = true)
             val matchesFilter = when (activeFilter) {
                 "Preferences" -> m.category.contains("pref", ignoreCase = true)
                 "Routine" -> m.category.contains("routine", ignoreCase = true)
+                "Vault" -> m.isPrivate
                 else -> true
             }
             matchesQuery && matchesFilter
@@ -155,11 +164,14 @@ fun MemoryScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("All notes", "Preferences", "Routine").forEach { tab ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("All notes", "Preferences", "Vault").forEach { tab ->
                             val selected = activeFilter == tab
                             Surface(
-                                onClick = { activeFilter = tab },
+                                onClick = {
+                                    activeFilter = tab
+                                    if (tab == "Vault" && !privateVaultUnlocked) onUnlockVault()
+                                },
                                 shape = RoundedCornerShape(999.dp),
                                 color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                             ) {
@@ -167,33 +179,57 @@ fun MemoryScreen(
                                     text = tab,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                 )
                             }
                         }
                     }
-                    Surface(
-                        onClick = { showGraph = !showGraph },
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (showGraph) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    ) {
-                        Text(
-                            text = if (showGraph) "List" else "Graph",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (showGraph) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val nextMode = when (viewMode) {
+                            "List" -> "Timeline"
+                            "Timeline" -> "Graph"
+                            else -> "List"
+                        }
+                        Surface(
+                            onClick = { viewMode = nextMode },
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (viewMode != "List") MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Text(
+                                text = viewMode,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (viewMode != "List") MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(14.dp))
                 AnshSectionLabel(
-                    text = if (showGraph) "Knowledge graph" else "Your notes",
+                    text = when (viewMode) {
+                        "Graph" -> "Knowledge graph"
+                        "Timeline" -> "Memory timeline"
+                        else -> "Your notes"
+                    },
                     trailing = String.format(Locale.US, "%02d SAVED", filtered.size),
                 )
             }
 
-            if (showGraph) {
+            if (activeFilter == "Vault" && !privateVaultUnlocked) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(10.dp))
+                    Text("Private Memory Vault is locked", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Vault notes stay hidden from AI prompts.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(10.dp))
+                    TextButton(onClick = onUnlockVault) { Text("Unlock with Biometrics") }
+                }
+            } else if (viewMode == "Graph") {
                 KnowledgeGraphView(
                     memories = filtered,
                     modifier = Modifier.weight(1f),
@@ -270,7 +306,11 @@ fun MemoryScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = mem.category.uppercase(),
+                                    text = buildString {
+                                        if (mem.isPrivate) append("VAULT · ")
+                                        append(mem.category.uppercase())
+                                        if (mem.expiresAtMs > 0L) append(" · EXPIRES")
+                                    },
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = FontFamily.Monospace,
                                         letterSpacing = 1.sp,
@@ -278,7 +318,11 @@ fun MemoryScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
-                                    text = if (mem.updatedAtMs > 0) dateFmt.format(Date(mem.updatedAtMs)).uppercase() else "SAVED",
+                                    text = when {
+                                        viewMode == "Timeline" && mem.updatedAtMs > 0 -> timeFmt.format(Date(mem.updatedAtMs)).uppercase()
+                                        mem.updatedAtMs > 0 -> dateFmt.format(Date(mem.updatedAtMs)).uppercase()
+                                        else -> "SAVED"
+                                    },
                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -293,6 +337,8 @@ fun MemoryScreen(
     if (showAddDialog) {
         var category by remember { mutableStateOf("Preference") }
         var content by remember { mutableStateOf("") }
+        var expiresDays by remember { mutableStateOf(0) }
+        var isPrivate by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
             title = { Text("New note") },
@@ -313,13 +359,29 @@ fun MemoryScreen(
                         maxLines = 4,
                         shape = RoundedCornerShape(14.dp),
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0 to "Never", 1 to "24h", 7 to "7d", 30 to "30d").forEach { (d, lbl) ->
+                            FilterChip(selected = expiresDays == d, onClick = { expiresDays = d }, label = { Text(lbl, style = MaterialTheme.typography.labelSmall) })
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(if (isPrivate) Icons.Rounded.Lock else Icons.Rounded.LockOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text("Private Vault (hidden from AI)", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = isPrivate, onCheckedChange = { isPrivate = it })
+                    }
                 }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         if (content.isNotBlank()) {
-                            onAddMemory(category, content)
+                            onAddMemory(category, content, expiresDays, isPrivate)
                             showAddDialog = false
                         }
                     },

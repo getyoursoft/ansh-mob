@@ -60,7 +60,7 @@ class JarvisNotificationListener : NotificationListenerService() {
         val selected = timerCancelAction(active.map { sbn ->
             TimerNotice(sbn.key, sbn.packageName, NotificationCompat.getChannelId(sbn.notification).orEmpty(), // channelId is API 26; minSdk 24
                 sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
-                sbn.notification.actions?.map { it.title.toString() } ?: emptyList())
+                sbn.notification.actions?.map { it.title?.toString().orEmpty() } ?: emptyList())
         }, clockPackage) ?: return false
         val action = active.firstOrNull { it.key == selected.first }?.notification?.actions?.getOrNull(selected.second) ?: return false
         try { action.actionIntent.send() } catch (_: Exception) { return false }
@@ -143,14 +143,15 @@ class JarvisNotificationListener : NotificationListenerService() {
     }
 
     private fun titleAndText(n: Notification): Pair<String, String> {
-        val extras = n.extras
+        val extras = n.extras ?: Bundle.EMPTY
         val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
         val title = (style?.conversationTitle ?: extras.getCharSequence(Notification.EXTRA_TITLE))
             ?.toString().orEmpty()
         val text = if (style != null && style.messages.isNotEmpty()) {
             style.messages.takeLast(3).joinToString("\n") { m ->
                 val who = m.person?.name?.toString()
-                if (style.isGroupConversation && !who.isNullOrBlank()) "$who: ${m.text}" else m.text.toString()
+                val msgText = m.text?.toString().orEmpty()
+                if (style.isGroupConversation && !who.isNullOrBlank()) "$who: $msgText" else msgText
             }
         } else {
             (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
@@ -236,8 +237,9 @@ class JarvisNotificationListener : NotificationListenerService() {
         val fill = Intent().addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
         RemoteInput.addResultsToIntent(inputs, fill, results)
         val sentAt = SystemClock.elapsedRealtime()
+        val replyIntent = action.actionIntent ?: return false
         try {
-            action.actionIntent.send(this, 0, fill)
+            replyIntent.send(this, 0, fill)
         } catch (_: Exception) {
             return false
         }

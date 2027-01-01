@@ -44,7 +44,7 @@ internal object AppUpdates {
     @Volatile var listener: (() -> Unit)? = null
     private var registered = false
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("app_updates_v1", Context.MODE_PRIVATE)
-    private fun state(ctx: Context) = runCatching { JSONObject(prefs(ctx).getString("state", "{}")!!) }.getOrDefault(JSONObject())
+    private fun state(ctx: Context) = runCatching { JSONObject(prefs(ctx).getString("state", "{}") ?: "{}") }.getOrDefault(JSONObject())
     private fun save(ctx: Context, value: JSONObject) { prefs(ctx).edit().putString("state", value.toString()).commit(); runCatching { listener?.invoke() } }
     @Suppress("DEPRECATION")
     private fun installed(ctx: Context): PackageInfo = ctx.packageManager.getPackageInfo(ctx.packageName, PackageManager.GET_SIGNATURES or if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else 0)
@@ -379,7 +379,7 @@ internal object AppUpdates {
         if (prefs(ctx).getString("notified", "") == token) return
         val count = release.optJSONArray("features")?.length() ?: 0
         val detail = if (s.optString("phase") == "ready") "Ready to install" else if (count > 0) "$count new ${if (count == 1) "feature" else "features"}" else "Improvements and fixes"
-        notification(ctx, Intent(ctx, AppUpdateEntryActivity::class.java), "JARVIS ${release.getString("versionName")} is available — $detail", token)
+        notification(ctx, Intent(ctx, AppUpdateEntryActivity::class.java), "ANSH ${release.getString("versionName")} is available — $detail", token)
     }
 
     @Synchronized fun installerResult(ctx: Context, intent: Intent) {
@@ -390,8 +390,8 @@ internal object AppUpdates {
                 @Suppress("DEPRECATION") val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                 s.put("phase", "awaiting_confirmation"); save(ctx, s)
                 val next = Intent(ctx, AppUpdateEntryActivity::class.java).putExtra("confirmation", confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (foreground) runCatching { ctx.startActivity(next) }.onFailure { notification(ctx, next, "Tap to confirm the JARVIS update", "confirm") }
-                else notification(ctx, next, "Tap to confirm the JARVIS update", "confirm")
+                if (foreground) runCatching { ctx.startActivity(next) }.onFailure { notification(ctx, next, "Tap to confirm the ANSH update", "confirm") }
+                else notification(ctx, next, "Tap to confirm the ANSH update", "confirm")
             }
             PackageInstaller.STATUS_SUCCESS -> { save(ctx, s.put("phase", "installed")); status(ctx) }
             else -> {
@@ -417,7 +417,7 @@ class AppUpdateWorker(context: Context, params: WorkerParameters) : Worker(conte
 class AppUpdateDownloadReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
-        val saved = runCatching { JSONObject(context.getSharedPreferences("app_updates_v1", Context.MODE_PRIVATE).getString("state", "{}")!!) }.getOrDefault(JSONObject())
+        val saved = runCatching { JSONObject(context.getSharedPreferences("app_updates_v1", Context.MODE_PRIVATE).getString("state", "{}") ?: "{}") }.getOrDefault(JSONObject())
         if (intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1) != saved.optLong("downloadId", -2)) return
         WorkManager.getInstance(context).enqueueUniqueWork("jarvis-update-download", ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<AppUpdateDownloadWorker>().build())

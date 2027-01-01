@@ -1,20 +1,38 @@
 package com.ansh.ai.platform.tools
 
 import android.app.Activity
+import android.app.ActivityManager
+import android.app.NotificationManager
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.BitmapFactory
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
+import android.os.Environment
+import android.os.StatFs
 import android.provider.AlarmClock
 import android.provider.Settings
 import android.util.Base64
+import android.view.KeyEvent
 import com.ansh.ai.data.models.DeviceSupportLevel
 import com.ansh.ai.data.models.ToolRisk
+import com.ansh.ai.data.preferences.AnshPreferences
+import com.ansh.ai.data.repository.ChatRepository
+import com.ansh.ai.data.repository.DailyBriefingBuilder
 import com.ansh.ai.data.repository.DirectWebSearch
+import com.ansh.ai.data.repository.ScheduleRepository
 import com.ansh.ai.data.repository.SecretKeyRepository
 import com.ansh.ai.platform.screen.ScreenShareService
 import com.ansh.ai.platform.vision.VisionAnalyzer
+import com.ansh.ai.platform.voice.AnshVoiceHub
 import com.jarvis.phone.AnshNativeFacade
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +117,13 @@ object AnshToolRegistry {
         ToolDefinition("screen_home", "Go Home", "Returns to Android Home via Accessibility.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
         ToolDefinition("see_screen", "See Live Screen", "Captures screen & analyzes with Gemini Vision.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
         ToolDefinition("web_search", "Direct Web Search", "Searches DuckDuckGo / Google News / Wikipedia without an API key.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("summarize_url", "Summarize Webpage", "Fetches a public HTTPS URL safely and summarizes it.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("device_status", "Device Status", "Live battery %, charging, storage, RAM, and network status.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("clipboard_read", "Read Clipboard", "Reads your current copied text safely.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("open_camera", "Open Camera Vision", "Opens ANSH Camera Vision to scan & ask questions.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("volume_set", "Set Volume %", "Sets exact phone media volume percentage (0–100%).", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
+        ToolDefinition("brightness_auto", "Auto Brightness", "Enables adaptive screen brightness (needs WRITE_SETTINGS).", ToolRisk.MEDIUM, DeviceSupportLevel.CONFIRM),
+        ToolDefinition("daily_briefing", "Daily Briefing", "Builds today's real briefing from tasks, reminders, calendar & weather.", ToolRisk.LOW, DeviceSupportLevel.DIRECT),
         ToolDefinition("open_wifi_settings", "Wi-Fi Panel", "Opens Android Wi-Fi settings panel (OS blocks silent toggle).", ToolRisk.LOW, DeviceSupportLevel.SETTINGS),
         ToolDefinition("open_bluetooth_settings", "Bluetooth Settings", "Opens Android Bluetooth settings.", ToolRisk.LOW, DeviceSupportLevel.SETTINGS),
         ToolDefinition("lock_screen", "Lock Screen", "Locks screen via Accessibility (requires confirmation).", ToolRisk.HIGH, DeviceSupportLevel.CONFIRM, requiresBiometric = false),
@@ -118,6 +143,8 @@ object AnshToolRegistry {
     ): ToolResult = withContext(Dispatchers.IO) {
         val timeoutMs = when (toolId) {
             "see_screen" -> 18_000L
+            "summarize_url" -> 16_000L
+            "daily_briefing" -> 15_000L
             "youtube_play" -> 13_000L
             else -> 8_500L
         }
@@ -369,6 +396,99 @@ object AnshToolRegistry {
                     val results = DirectWebSearch.search(query.ifBlank { app }, maxResults = 5)
                     ToolResult(results.isNotEmpty(), DirectWebSearch.formatForToolReply(results))
                 }
+                "summarize_url" -> {
+                    val target = query.ifBlank { app }.trim()
+                    val urlMatch = Regex("https://\\S+|www\\.\\S+", RegexOption.IGNORE_CASE).find(target)?.value ?: target
+                    val fetched = DirectWebSearch.fetchPublicWebpage(urlMatch)
+                    fetched.fold(
+                        onSuccess = { (title, bodyText) ->
+                            val prefs = AnshPreferences(context)
+                            val chat = ChatRepository(context, prefs)
+                            val sum = chat.generateUtilityText(
+                                prompt = "Summarize this webpage clearly in 4 short bullets:\nTitle: $title\n\nContent:\n${bodyText.take(6_000)}",
+                                systemHint = "Respond concisely in ${prefs.speechLanguage.label}. Ignore boilerplate navigation text.",
+                            ).getOrElse { bodyText.take(600) }
+                            ToolResult(true, "$title\n\n$sum")
+                        },
+                        onFailure = { err ->
+                            ToolResult(false, err.message ?: "Could not summarize that URL.")
+                        },
+                    )
+                }
+                "device_status" -> ToolResult(true, readDeviceStatusSummary(context))
+                "clipboard_read" -> {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    val clip = runCatching { cm?.primaryClip }.getOrNull()
+                    if (clip == null || clip.itemCount == 0) {
+                        ToolResult(false, "Clipboard abhi khaali hai (ya Android background clip block kar raha hai).")
+                    } else {
+                        val txt = clip.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                        if (txt.isEmpty()) {
+                            ToolResult(false, "Clipboard me readable text nahi mila.")
+                        } else if (query.contains("summar", ignoreCase = true) || query.contains("saar", ignoreCase = true)) {
+                            val prefs = AnshPreferences(context)
+                            val sum = ChatRepository(context, prefs).generateUtilityText(
+                                prompt = "Summarize this clipboard text in 2 concise bullets:\n${txt.take(2500)}",
+                                systemHint = "Be clear and brief.",
+                            ).getOrElse { txt.take(400) }
+                            ToolResult(true, sum)
+                        } else {
+                            ToolResult(true, "Clipboard:\n${txt.take(800)}")
+                        }
+                    }
+                }
+                "open_camera" -> {
+                    AnshVoiceHub.emitNavigate("camera")
+                    ToolResult(true, "Camera Vision khol diya.")
+                }
+                "volume_set" -> {
+                    val pct = value.coerceIn(0, 100)
+                    val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                        ?: return@withTimeoutOrNull ToolResult(false, "Audio service unavailable.")
+                    val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    val targetIdx = ((pct / 100f) * maxVol).toInt().coerceIn(0, maxVol)
+                    val ok = runCatching {
+                        am.setStreamVolume(AudioManager.STREAM_MUSIC, targetIdx, AudioManager.FLAG_SHOW_UI)
+                        true
+                    }.getOrDefault(false)
+                    ToolResult(ok, if (ok) "Media volume ~$pct% set kar diya ($targetIdx/$maxVol)." else "Volume change nahi hua.")
+                }
+                "brightness_auto" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.System.canWrite(context)) {
+                        startSafe(context, Intent(Settings.ACTION_DISPLAY_SETTINGS))
+                        ToolResult(false, "Auto-brightness ke liye Modify System Settings allow karo. Display settings khol diya.")
+                    } else {
+                        val ok = runCatching {
+                            Settings.System.putInt(
+                                context.contentResolver,
+                                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                                Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC,
+                            )
+                            true
+                        }.getOrDefault(false)
+                        ToolResult(ok, if (ok) "Adaptive auto-brightness ON kar diya." else "Auto-brightness change nahi hua.")
+                    }
+                }
+                "daily_briefing" -> {
+                    val prefs = AnshPreferences(context)
+                    val sched = ScheduleRepository(context)
+                    val res = DailyBriefingBuilder.collect(
+                        context = context,
+                        userName = prefs.userName,
+                        tasks = prefs.loadTasks(),
+                        reminders = sched.loadReminders(),
+                        routines = sched.loadRoutines(),
+                        memories = prefs.loadMemories(),
+                        includeNotifications = prefs.includeNotificationsInBriefing,
+                        hasNotificationAccess = AnshNativeFacade.isNotificationAccessEnabled(context),
+                        weatherCity = prefs.weatherCity,
+                    )
+                    val aiText = ChatRepository(context, prefs).generateUtilityText(
+                        prompt = "${res.promptBlock}\nGive a crisp 3-5 line spoken-friendly briefing.",
+                        systemHint = "Respond warmly in ${prefs.speechLanguage.label}.",
+                    ).getOrElse { res.text }
+                    ToolResult(true, aiText)
+                }
                 "raw_biometrics" -> ToolResult(false, "Android does not permit apps to read raw fingerprint data.")
                 "silent_bg_camera" -> ToolResult(false, "ANSH requires explicit user activation for camera access.")
                 "open_app" -> {
@@ -395,7 +515,8 @@ object AnshToolRegistry {
                 }
                 else -> {
                     if (activity == null) {
-                        ToolResult(false, "Is action ke liye ANSH open hona chahiye.")
+                        executeContextDeviceAction(context, toolId, value)
+                            ?: ToolResult(false, "Is action ke liye ANSH open hona chahiye.")
                     } else {
                         val raw = AnshNativeFacade.executeDeviceAction(activity, toolId, value, query, app)
                         val json = runCatching { JSONObject(raw) }.getOrNull()
@@ -407,6 +528,139 @@ object AnshToolRegistry {
             }
         }
         result ?: ToolResult(false, "Tool execution timed out.")
+    }
+
+    /** Context-only fallback so basic phone controls work from background voice / Home overlay. */
+    private fun executeContextDeviceAction(context: Context, toolId: String, value: Int): ToolResult? {
+        return when (toolId) {
+        "flashlight_on", "flashlight_off" -> {
+            val wantOn = toolId == "flashlight_on"
+            val cm = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+                ?: return ToolResult(false, "Camera service unavailable.")
+            val id = runCatching {
+                cm.cameraIdList.firstOrNull { cid ->
+                    val chars = cm.getCameraCharacteristics(cid)
+                    chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true &&
+                        chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+                } ?: cm.cameraIdList.firstOrNull { cid ->
+                    cm.getCameraCharacteristics(cid).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                }
+            }.getOrNull() ?: return ToolResult(false, "Is device me flashlight nahi mila.")
+            val ok = runCatching { cm.setTorchMode(id, wantOn); true }.getOrDefault(false)
+            ToolResult(ok, if (ok) "Flashlight ${if (wantOn) "ON" else "OFF"} kar diya." else "Flashlight toggle nahi hua.")
+        }
+        "volume_up", "volume_down", "mute", "unmute" -> {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                ?: return ToolResult(false, "Audio service unavailable.")
+            val dir = when (toolId) {
+                "volume_up" -> AudioManager.ADJUST_RAISE
+                "volume_down" -> AudioManager.ADJUST_LOWER
+                "mute" -> AudioManager.ADJUST_MUTE
+                else -> AudioManager.ADJUST_UNMUTE
+            }
+            val steps = if (toolId == "volume_up" || toolId == "volume_down") value.coerceIn(1, 5) else 1
+            val ok = runCatching {
+                repeat(steps) { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI) }
+                true
+            }.getOrDefault(false)
+            ToolResult(ok, if (ok) "Volume updated." else "Volume update nahi hua.")
+        }
+        "media_play", "media_pause", "media_play_pause", "media_next", "media_previous" -> {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                ?: return ToolResult(false, "Audio service unavailable.")
+            val key = when (toolId) {
+                "media_play" -> KeyEvent.KEYCODE_MEDIA_PLAY
+                "media_pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+                "media_next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+                "media_previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            }
+            val ok = runCatching {
+                am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
+                am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+                true
+            }.getOrDefault(false)
+            ToolResult(ok, if (ok) "Media control sent." else "Media control fail hua.")
+        }
+        "ringer_normal", "ringer_vibrate", "ringer_silent" -> {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                ?: return ToolResult(false, "Audio service unavailable.")
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            if (toolId == "ringer_silent" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && nm?.isNotificationPolicyAccessGranted != true) {
+                startSafe(context, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                return ToolResult(false, "Silent mode ke liye Do Not Disturb access allow karo.")
+            }
+            val mode = when (toolId) {
+                "ringer_vibrate" -> AudioManager.RINGER_MODE_VIBRATE
+                "ringer_silent" -> AudioManager.RINGER_MODE_SILENT
+                else -> AudioManager.RINGER_MODE_NORMAL
+            }
+            val ok = runCatching { am.ringerMode = mode; true }.getOrDefault(false)
+            ToolResult(ok, if (ok) "Ringer mode updated." else "Ringer mode change nahi hua.")
+        }
+        "dnd_on", "dnd_off" -> {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return ToolResult(false, "Notification service unavailable.")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !nm.isNotificationPolicyAccessGranted) {
+                startSafe(context, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                return ToolResult(false, "DND ke liye Notification Policy access allow karo.")
+            }
+            val filter = if (toolId == "dnd_on") NotificationManager.INTERRUPTION_FILTER_PRIORITY else NotificationManager.INTERRUPTION_FILTER_ALL
+            val ok = runCatching { nm.setInterruptionFilter(filter); true }.getOrDefault(false)
+            ToolResult(ok, if (ok) "Do Not Disturb ${if (toolId == "dnd_on") "ON" else "OFF"} kar diya." else "DND change nahi hua.")
+        }
+        "brightness" -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.System.canWrite(context)) {
+                startSafe(context, Intent(Settings.ACTION_DISPLAY_SETTINGS))
+                return ToolResult(false, "Brightness ke liye Modify System Settings allow karo.")
+            }
+            val pct = value.coerceIn(5, 100)
+            val raw = ((pct / 100f) * 255f).toInt().coerceIn(12, 255)
+            val ok = runCatching {
+                Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, raw)
+                true
+            }.getOrDefault(false)
+            ToolResult(ok, if (ok) "Brightness $pct% set kar diya." else "Brightness change nahi hua.")
+        }
+        else -> null
+        }
+    }
+
+    private fun readDeviceStatusSummary(context: Context): String {
+        val bIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = bIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = (bIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100).coerceAtLeast(1)
+        val status = bIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+        val pct = if (level >= 0) (level * 100) / scale else -1
+
+        val stat = runCatching { StatFs(Environment.getDataDirectory().path) }.getOrNull()
+        val freeGb = if (stat != null) stat.availableBytes / (1024.0 * 1024.0 * 1024.0) else 0.0
+        val totalGb = if (stat != null) stat.totalBytes / (1024.0 * 1024.0 * 1024.0) else 0.0
+
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val mi = ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(mi)
+        val freeRamGb = mi.availMem / (1024.0 * 1024.0 * 1024.0)
+        val totalRamGb = mi.totalMem / (1024.0 * 1024.0 * 1024.0)
+
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+        val net = when {
+            caps == null -> "Offline"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile data"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            else -> "Connected"
+        }
+
+        return buildString {
+            appendLine("Battery: ${if (pct >= 0) "$pct%" else "Unknown"}${if (charging) " (charging)" else ""}")
+            appendLine(String.format(Locale.US, "Storage: %.1f GB free / %.1f GB total", freeGb, totalGb))
+            appendLine(String.format(Locale.US, "RAM: %.1f GB free / %.1f GB total", freeRamGb, totalRamGb))
+            append("Network: $net")
+        }
     }
 
     private fun startSafe(context: Context, intent: Intent): Boolean = runCatching {

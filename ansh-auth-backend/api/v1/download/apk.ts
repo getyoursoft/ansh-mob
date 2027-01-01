@@ -33,6 +33,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         Accept: "application/vnd.github+json",
         "User-Agent": "ansh-auth-backend",
       },
+      signal: AbortSignal.timeout(8000),
     });
     if (!ghRes.ok) {
       throw new AuthHttpError(502, "release_lookup_failed", "Could not fetch latest release right now.");

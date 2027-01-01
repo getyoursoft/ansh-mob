@@ -64,7 +64,10 @@ class AnshWakeWordService : Service() {
             stopSelfClean()
             return START_NOT_STICKY
         }
-        startForegroundCompat()
+        if (!startForegroundCompat()) {
+            stopSelfClean()
+            return START_NOT_STICKY
+        }
         if (!active) {
             active = true
             _running.value = true
@@ -73,7 +76,7 @@ class AnshWakeWordService : Service() {
         return START_STICKY
     }
 
-    private fun startForegroundCompat() {
+    private fun startForegroundCompat(): Boolean = runCatching {
         val stopIntent = Intent(this, AnshWakeWordService::class.java).apply { action = ACTION_STOP }
         val stopPi = PendingIntent.getService(
             this,
@@ -102,12 +105,13 @@ class AnshWakeWordService : Service() {
             .addAction(0, "Stop", stopPi)
             .build()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } else {
             startForeground(NOTIF_ID, notification)
         }
-    }
+        true
+    }.getOrDefault(false)
 
     private fun startListeningLoop() {
         if (!active) return
@@ -185,10 +189,54 @@ class AnshWakeWordService : Service() {
             putExtra(EXTRA_WAKE_TRIGGERED, true)
             putExtra(EXTRA_WAKE_PHRASE, hit)
         }
-        runCatching { startActivity(open) }
-        // Brief pause before resuming wake-word check when user returns/ends voice.
-        scheduleRestart(COOLDOWN_MS)
+        // Android 10-15 BAL may block background startActivity; always post a tappable cue notification too.
+        val opened = runCatching { startActivity(open); true }.getOrDefault(false)
+        if (!opened) {
+            postWakeTriggerNotification(open, hit)
+        }
+        // Start Gemini Live straight from our active foreground-mic service so wake works while minimized!
+        val hasGeminiKey = runCatching {
+            !com.ansh.ai.data.repository.SecretKeyRepository(this).readForRequest("geminiKey").isNullOrBlank()
+        }.getOrDefault(false)
+        if (hasGeminiKey) {
+            runCatching {
+                val prefs = com.ansh.ai.data.preferences.AnshPreferences(this)
+                val engine = com.ansh.ai.platform.voice.AnshVoiceHub.getOrCreate(this)
+                engine.setMuted(false)
+                engine.startLiveSession(prefs.speechLanguage, streamMic = true)
+            }
+        } else {
+            // Keep wake loop alive if key isn't configured yet and the user didn't jump into the UI.
+            scheduleRestart(COOLDOWN_MS)
+        }
         return true
+    }
+
+    private fun postWakeTriggerNotification(openIntent: Intent, phrase: String) {
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(WAKE_HIT_CHANNEL_ID) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(WAKE_HIT_CHANNEL_ID, "ANSH Wake Triggers", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Alerts when ANSH hears your wake word while minimized."
+                },
+            )
+        }
+        val pi = PendingIntent.getActivity(
+            this,
+            9109,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(this, WAKE_HIT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_ansh)
+            .setColor(ContextCompat.getColor(this, R.color.ansh_accent))
+            .setContentTitle("ANSH is listening")
+            .setContentText("Heard \"$phrase\" — tap to open live view")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        runCatching { nm.notify(WAKE_HIT_NOTIF_ID, n) }
     }
 
     private fun scheduleRestart(delayMs: Long) {
@@ -263,7 +311,9 @@ class AnshWakeWordService : Service() {
 
     companion object {
         const val CHANNEL_ID = "ansh_custom_wakeword"
+        const val WAKE_HIT_CHANNEL_ID = "ansh_wake_trigger"
         const val NOTIF_ID = 8202
+        const val WAKE_HIT_NOTIF_ID = 8203
         const val ACTION_STOP = "com.ansh.ai.wake.STOP"
         const val EXTRA_WAKE_TRIGGERED = "com.ansh.ai.EXTRA_WAKE_TRIGGERED"
         const val EXTRA_WAKE_PHRASE = "com.ansh.ai.EXTRA_WAKE_PHRASE"

@@ -152,10 +152,11 @@ class VoiceSessionManager(
 
         val existing = activeWs
         if (existing != null && setupComplete.get()) {
-            if (pendingPromptText != null) {
-                responseEngine.markTurnStart()
-                sendClientText(existing, pendingPromptText!!)
+            val prompt = pendingPromptText
+            if (prompt != null) {
                 pendingPromptText = null
+                responseEngine.markTurnStart()
+                sendClientText(existing, prompt)
             } else if (streamMic && !captureEngine.isRunning()) {
                 startMicCapture(sessionSeq.get(), existing)
             }
@@ -164,13 +165,13 @@ class VoiceSessionManager(
 
         activeModelIndex = 0
         useMinimalSetup = false
+        val startSeq = sessionSeq.incrementAndGet()
         scope.launch {
             val discovered = AiModelResolver.discoverGeminiLiveModels(key)
             val fallback = AiModelResolver.geminiLiveCandidates()
+            if (sessionSeq.get() != startSeq || userStopped.get()) return@launch
             liveModels = (discovered + fallback).distinct()
-            if (!userStopped.get()) {
-                openSessionAttempt(key, voice, language, isRecovery = false)
-            }
+            openSessionAttempt(key, voice, language, isRecovery = false)
         }
     }
 
@@ -322,7 +323,7 @@ class VoiceSessionManager(
                 if (sessionSeq.get() != gen || userStopped.get()) return
                 val code = response?.code ?: 0
                 if (code == 401 || code == 403) {
-                    failSession(gen, "Gemini API key rejected (HTTP $code). Check Settings → Keystore API keys.")
+                    failSession(gen, "Gemini API key rejected (HTTP $code). Check Settings → Keystore API keys.", resumeWakeWord = false)
                     return
                 }
                 if (!setupComplete.get()) {
@@ -563,20 +564,24 @@ class VoiceSessionManager(
                 onTurnTranscript(userText, assistantText)
             }
             responseEngine.markTurnStart()
-            if (!streamMicWhenReady && ttsEngine.isPlaying()) {
-                scope.launch {
-                    while (ttsEngine.isPlaying() && sessionSeq.get() == gen && isActive) {
-                        delay(150L)
+            if (!streamMicWhenReady) {
+                if (ttsEngine.isPlaying()) {
+                    scope.launch {
+                        while (ttsEngine.isPlaying() && sessionSeq.get() == gen && isActive) {
+                            delay(150L)
+                        }
+                        if (sessionSeq.get() == gen && !streamMicWhenReady) stopSession()
                     }
-                    if (sessionSeq.get() == gen && !streamMicWhenReady) stopSession()
+                } else {
+                    stopSession()
                 }
             } else {
                 _snapshot.update {
                     if (sessionSeq.get() == gen) {
                         it.copy(
-                            state = if (streamMicWhenReady) VoiceState.LISTENING else VoiceState.IDLE,
+                            state = VoiceState.LISTENING,
                             rmsDb = 0f,
-                            statusDetail = if (streamMicWhenReady) "Listening..." else "",
+                            statusDetail = "Listening...",
                         )
                     } else it
                 }
@@ -732,6 +737,13 @@ class VoiceSessionManager(
         decl("screen_home", "Go to Android Home screen.")
         decl("see_screen", "Capture and visually analyze what is currently on the phone screen like Gemini.", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("query", JSONObject().put("type", "STRING"))))
         decl("web_search", "Search the live web directly without an API key.", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("query", JSONObject().put("type", "STRING"))).put("required", JSONArray().put("query")))
+        decl("summarize_url", "Fetch and summarize a public HTTPS webpage link.", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("query", JSONObject().put("type", "STRING"))).put("required", JSONArray().put("query")))
+        decl("device_status", "Read live phone battery %, charging, free storage, free RAM, and network type.")
+        decl("clipboard_read", "Read the user's current clipboard text safely.")
+        decl("open_camera", "Open ANSH Camera Vision screen so the user can point and ask.")
+        decl("volume_set", "Set exact phone media volume percentage (0-100).", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("value", JSONObject().put("type", "INTEGER"))).put("required", JSONArray().put("value")))
+        decl("brightness_auto", "Enable adaptive auto-brightness (or open Display settings if blocked).")
+        decl("daily_briefing", "Build today's real daily briefing with tasks, reminders, calendar, weather & updates.")
         decl("set_timer", "Start a countdown timer for N minutes.", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("value", JSONObject().put("type", "INTEGER"))).put("required", JSONArray().put("value")))
         decl("set_alarm", "Set an alarm for 24-hour hour (0-23) and minute (0-59).", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("hour", JSONObject().put("type", "INTEGER")).put("minute", JSONObject().put("type", "INTEGER"))).put("required", JSONArray().put("hour")))
     }
@@ -746,9 +758,9 @@ class VoiceSessionManager(
         webSocket.send(payload)
     }
 
-    private fun failSession(gen: Long, message: String) {
+    private fun failSession(gen: Long, message: String, resumeWakeWord: Boolean = true) {
         if (sessionSeq.get() != gen) return
-        stopSession()
+        stopSession(resumeWakeWord = resumeWakeWord)
         _snapshot.update {
             it.copy(
                 state = VoiceState.ERROR,
